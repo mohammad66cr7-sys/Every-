@@ -18,6 +18,24 @@ interface HamKharjDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun addPayment(payment: DebtPaymentEntity)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGroup(group: ExpenseGroupEntity)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGroupMembers(members: List<GroupMemberEntity>)
+
+    @Query("SELECT * FROM expense_groups ORDER BY createdAt DESC")
+    fun observeGroups(): Flow<List<ExpenseGroupEntity>>
+
+    @Query("SELECT * FROM group_members")
+    fun observeGroupMembers(): Flow<List<GroupMemberEntity>>
+
+    @Query("SELECT * FROM people")
+    fun observePeople(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM people WHERE id = :id LIMIT 1")
+    suspend fun findPerson(id: String): PersonEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveExpense(expense: GroupExpenseEntity)
 
@@ -44,6 +62,46 @@ interface HamKharjDao {
 
     @Query("SELECT * FROM group_expenses ORDER BY createdAt DESC")
     fun observeExpenses(): Flow<List<GroupExpenseEntity>>
+
+    @Transaction
+    suspend fun createGroupSafely(group: ExpenseGroupEntity, people: List<PersonEntity>) {
+        require(group.name.isNotBlank()) { "Group name is required" }
+        require(people.size >= 2) { "At least two members are required" }
+        require(people.map { it.displayName.trim().lowercase() }.distinct().size == people.size) {
+            "Member names must be unique"
+        }
+        people.forEach { require(it.displayName.isNotBlank()) }
+        people.forEach { savePerson(it) }
+        insertGroup(group)
+        insertGroupMembers(people.map { GroupMemberEntity(group.id, it.id) })
+    }
+
+    @Transaction
+    suspend fun addGroupExpenseSafely(
+        expense: GroupExpenseEntity,
+        shares: List<ExpenseShareEntity>
+    ) {
+        require(expense.title.isNotBlank()) { "Expense title is required" }
+        require(expense.totalAmount > 0L) { "Expense amount must be positive" }
+        require(shares.isNotEmpty()) { "At least one share is required" }
+        require(shares.all { it.expenseId == expense.id && it.shareAmount >= 0L })
+        require(shares.map { it.personId }.distinct().size == shares.size)
+        require(shares.sumOf { it.shareAmount } == expense.totalAmount) {
+            "Shares must equal expense total"
+        }
+        val memberIds = observeGroupMembersSnapshot(expense.groupId)
+        require(memberIds.isNotEmpty() && memberIds.contains(expense.paidByPersonId)) {
+            "Payer must be a group member"
+        }
+        require(shares.all { memberIds.contains(it.personId) }) {
+            "Every participant must be a group member"
+        }
+        saveExpense(expense)
+        saveShares(shares)
+    }
+
+    @Query("SELECT personId FROM group_members WHERE groupId = :groupId")
+    suspend fun observeGroupMembersSnapshot(groupId: String): List<String>
 
     /** The debt and its validation are committed atomically. */
     @Transaction
