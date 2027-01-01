@@ -4,18 +4,37 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PersonEntity::class, PersonalDebtEntity::class, DebtPaymentEntity::class, GroupExpenseEntity::class, ExpenseShareEntity::class],
-    version = 1,
+    entities = [
+        PersonEntity::class, PersonalDebtEntity::class, DebtPaymentEntity::class,
+        GroupExpenseEntity::class, ExpenseShareEntity::class,
+        ExpenseGroupEntity::class, GroupMemberEntity::class
+    ],
+    version = 2,
     exportSchema = true
 )
 abstract class HamKharjDatabase : RoomDatabase() {
     abstract fun dao(): HamKharjDao
+
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS expense_groups (id TEXT NOT NULL, name TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS group_members (groupId TEXT NOT NULL, personId TEXT NOT NULL, PRIMARY KEY(groupId, personId))")
+            }
+        }
+
         @Volatile private var INSTANCE: HamKharjDatabase? = null
+
         fun get(context: Context): HamKharjDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, HamKharjDatabase::class.java, "hamkharj.db").build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(
+                context.applicationContext,
+                HamKharjDatabase::class.java,
+                "hamkharj.db"
+            ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
         }
     }
 }
