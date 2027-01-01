@@ -93,6 +93,22 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         )
     }
 
+    suspend fun renameGroup(groupId: String, newName: String) {
+        dao.renameGroupSafely(groupId, newName)
+    }
+
+    suspend fun addGroupMember(groupId: String, name: String) {
+        dao.addGroupMemberSafely(groupId, PersonEntity(UUID.randomUUID().toString(), name.trim()))
+    }
+
+    suspend fun removeGroupMember(groupId: String, personId: String) {
+        dao.removeGroupMemberSafely(groupId, personId)
+    }
+
+    suspend fun deleteGroup(groupId: String) {
+        dao.deleteGroupSafely(groupId)
+    }
+
     suspend fun addGroupExpense(
         groupId: String,
         title: String,
