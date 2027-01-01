@@ -837,6 +837,13 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var onlineExpenseTitle by remember { mutableStateOf("") }
  var onlineExpenseAmount by remember { mutableStateOf("") }
  var onlinePaymentType by remember { mutableStateOf("CASH") }
+ var onlineDebts by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
+ var selectedDebtPerson by remember { mutableStateOf("") }
+ var onlineDebtDirection by remember { mutableStateOf("I_OWE") }
+ var onlineDebtAmount by remember { mutableStateOf("") }
+ var onlineDebtNote by remember { mutableStateOf("") }
+ var onlineDebtDueDate by remember { mutableStateOf("") }
+ var onlineRepaymentAmount by remember { mutableStateOf("") }
  var configured by remember { mutableStateOf(client.isConfigured()) }
  var userId by remember { mutableStateOf(client.currentSession()?.userId) }
  var busy by remember { mutableStateOf(false) }
@@ -844,8 +851,13 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var message by remember { mutableStateOf("") }
  val scope=rememberCoroutineScope()
  LaunchedEffect(userId) {
-  if(userId!=null) runCatching { onlineGroups=client.loadOnlineGroups() }
-  else onlineGroups=emptyList()
+  if(userId!=null) {
+   runCatching { onlineGroups=client.loadOnlineGroups() }
+   runCatching { onlineDebts=client.loadOnlinePersonalDebts() }
+  } else {
+   onlineGroups=emptyList()
+   onlineDebts=emptyList()
+  }
  }
 
  LazyColumn(modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -1024,7 +1036,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
    }
   }
   item {
-   InfoCard("گروه‌های آنلاین، دعوت اعضا، ثبت هزینه، تقسیم مساوی و تأیید/رد هزینه در سرور فعال شده‌اند. بدهی‌های شخصی و انتقال داده‌های قدیمی هنوز نیاز به تکمیل رابط و همگام‌سازی دارند.")
+   InfoCard("گروه آنلاین، دعوت اعضا، ثبت و تأیید هزینه، بدهی/طلب شخصی و بازپرداخت به سرور متصل شده‌اند. اطلاعات محلی قدیمی هنوز باید با تأیید کاربر منتقل شوند.")
   }
  }
 }
