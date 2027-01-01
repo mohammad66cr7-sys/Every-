@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -38,6 +39,9 @@ interface HamKharjDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveExpense(expense: GroupExpenseEntity)
+
+    @Update
+    suspend fun updateExpense(expense: GroupExpenseEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveShares(shares: List<ExpenseShareEntity>)
@@ -114,6 +118,37 @@ interface HamKharjDao {
         saveExpense(expense)
         saveShares(shares)
     }
+
+    @Transaction
+    suspend fun updateGroupExpenseSafely(
+        expense: GroupExpenseEntity,
+        shares: List<ExpenseShareEntity>
+    ) {
+        require(expense.title.isNotBlank()) { "Expense title is required" }
+        require(expense.totalAmount > 0L) { "Expense amount must be positive" }
+        require(shares.isNotEmpty()) { "At least one share is required" }
+        require(shares.all { it.expenseId == expense.id && it.shareAmount >= 0L })
+        require(shares.map { it.personId }.distinct().size == shares.size)
+        require(shares.sumOf { it.shareAmount } == expense.totalAmount) {
+            "Shares must equal expense total"
+        }
+        val memberIds = observeGroupMembersSnapshot(expense.groupId)
+        require(memberIds.isNotEmpty() && memberIds.contains(expense.paidByPersonId)) {
+            "Payer must be a group member"
+        }
+        require(shares.all { memberIds.contains(it.personId) }) {
+            "Every participant must be a group member"
+        }
+        val existing = findGroupExpense(expense.id)
+            ?: throw IllegalArgumentException("Expense not found")
+        require(existing.groupId == expense.groupId) { "Group cannot be changed" }
+        updateExpense(expense)
+        deleteSharesForExpense(expense.id)
+        saveShares(shares)
+    }
+
+    @Query("SELECT * FROM group_expenses WHERE id = :expenseId LIMIT 1")
+    suspend fun findGroupExpense(expenseId: String): GroupExpenseEntity?
 
     @Query("SELECT personId FROM group_members WHERE groupId = :groupId")
     suspend fun observeGroupMembersSnapshot(groupId: String): List<String>
