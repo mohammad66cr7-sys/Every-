@@ -164,12 +164,13 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         entryId: String,
         kind: PersonalEntryKind,
         amount: Long,
-        note: String
+        note: String,
+        dueDateEpochDay: Long? = null
     ) {
         require(amount > 0L) { "Amount must be positive" }
         if (kind == PersonalEntryKind.DEBT) {
             val old = dao.findDebt(entryId) ?: throw IllegalArgumentException("Debt not found")
-            dao.updatePersonalDebtSafely(old.copy(originalAmount = amount, note = note.trim()))
+            dao.updatePersonalDebtSafely(old.copy(originalAmount = amount, note = note.trim(), dueDateEpochDay = dueDateEpochDay))
         } else {
             val old = dao.findPayment(entryId) ?: throw IllegalArgumentException("Payment not found")
             dao.updatePaymentSafely(old.copy(amount = amount, note = note.trim()))
