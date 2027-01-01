@@ -292,12 +292,9 @@ for update to authenticated using(id=auth.uid()) with check(id=auth.uid());
 create policy "members read groups" on public.expense_groups
 for select to authenticated using(public.is_group_member(expense_groups.id));
 create policy "members read membership" on public.group_members
-for select to authenticated using(public.is_group_member_for_user(group_members.group_id,auth.uid()));
+for select to authenticated using(public.is_group_member(group_members.group_id));
 create policy "members read expenses" on public.group_expenses
 for select to authenticated using(public.is_group_member(group_expenses.group_id));
-create policy "creators edit pending expenses" on public.group_expenses
-for update to authenticated using(created_by=auth.uid() and status='PENDING')
-with check(created_by=auth.uid() and status='PENDING' and reviewed_by is null);
 create policy "members read shares" on public.expense_shares
 for select to authenticated using(
   exists(select 1 from public.group_expenses e
@@ -323,7 +320,6 @@ revoke all on function public.review_group_expense(uuid,boolean) from public;
 revoke all on function public.create_personal_debt(uuid,uuid,bigint,text,date) from public;
 revoke all on function public.record_personal_repayment(uuid,bigint,text) from public;
 
-grant execute on function public.is_group_member_for_user(uuid,uuid) to authenticated;
 grant execute on function public.is_group_member(uuid) to authenticated;
 grant execute on function public.create_expense_group(text) to authenticated;
 grant execute on function public.create_group_invite(uuid,integer,integer) to authenticated;
@@ -333,5 +329,14 @@ grant execute on function public.update_group_expense(uuid,text,bigint,uuid,text
 grant execute on function public.review_group_expense(uuid,boolean) to authenticated;
 grant execute on function public.create_personal_debt(uuid,uuid,bigint,text,date) to authenticated;
 grant execute on function public.record_personal_repayment(uuid,bigint,text) to authenticated;
+
+-- Client-side table access is read-only; all financial writes go through validated RPCs.
+revoke insert,update,delete on public.expense_groups,public.group_members,public.group_invites,
+  public.group_expenses,public.expense_shares,public.personal_debts,public.personal_debt_payments
+  from anon,authenticated;
+grant select on public.expense_groups,public.group_members,public.group_expenses,
+  public.expense_shares,public.personal_debts,public.personal_debt_payments to authenticated;
+revoke all on public.group_invites from anon,authenticated;
+grant select,insert,update on public.profiles to authenticated;
 
 -- group_invites is intentionally not directly readable by clients.
