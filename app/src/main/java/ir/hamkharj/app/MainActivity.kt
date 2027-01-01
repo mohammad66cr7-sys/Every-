@@ -24,6 +24,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.hamkharj.app.domain.*
+import ir.hamkharj.app.data.HamKharjDatabase
+import ir.hamkharj.app.data.HamKharjRepository
+import ir.hamkharj.app.data.PersonalDebtEntity
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 private val Ink = Color(0xFF090909)
@@ -41,7 +45,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HamKharjApp() {
  var tab by remember { mutableIntStateOf(0) }
- var ledger by remember { mutableStateOf(emptyList<PersonalDebtEntry>()) }
+ val context = androidx.compose.ui.platform.LocalContext.current
+ val repository = remember(context) { HamKharjRepository(HamKharjDatabase.get(context).dao()) }
+ val ledger by repository.observePersonalLedger().collectAsState(initial = emptyList())
+ val scope = rememberCoroutineScope()
  MaterialTheme(colorScheme = darkColorScheme(background=Ink, surface=Panel, primary=Gold, onPrimary=Ink, onBackground=Color.White, onSurface=Color.White)) {
   Scaffold(containerColor=Ink, bottomBar={
    NavigationBar(containerColor=Panel, contentColor=Gold) {
@@ -53,7 +60,11 @@ private fun HamKharjApp() {
    when(tab) {
     0 -> HomeScreen(ledger, Modifier.padding(pad))
     1 -> PlaceholderScreen(Modifier.padding(pad),"گروه‌های من","مدیریت هزینه‌های سفر، خانواده و دوستان")
-    else -> DebtScreen(ledger,{ledger=it},Modifier.padding(pad))
+    else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
+     repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
+    }, onRepay = { debtor, creditor, amount, note ->
+     repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
+    }, modifier=Modifier.padding(pad))
    }
   }
  }
@@ -85,7 +96,7 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, modifier:Modifier=Modifie
 }
 
 @Composable
-private fun DebtScreen(ledger:List<PersonalDebtEntry>, update:(List<PersonalDebtEntry>)->Unit, modifier:Modifier=Modifier) {
+private fun DebtScreen(ledger:List<PersonalDebtEntry>, onAddDebt:suspend (String,String,Long,String)->Unit, onRepay:suspend (String,String,Long,String)->Unit, modifier:Modifier=Modifier) {
  var debtDialog by remember { mutableStateOf(false) }
  var payDialog by remember { mutableStateOf(false) }
  val balances=FinanceEngine.personalBalances(ledger)
@@ -112,22 +123,24 @@ private fun DebtScreen(ledger:List<PersonalDebtEntry>, update:(List<PersonalDebt
   item { Spacer(Modifier.height(12.dp)) }
  }
  if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note ->
-  update(ledger+PersonalDebtEntry(UUID.randomUUID().toString(),debtor,creditor,Toman(amount),note,PersonalEntryKind.DEBT,System.currentTimeMillis()))
+  onAddDebt(debtor,creditor,amount,note)
   debtDialog=false
  }
  if(payDialog) TransactionDialog("ثبت بازپرداخت","ثبت پرداخت",{payDialog=false},true) { debtor,creditor,amount,note ->
-  val next=FinanceEngine.recordRepayment(ledger,UUID.randomUUID().toString(),debtor,creditor,Toman(amount),System.currentTimeMillis(),note)
-  update(next); payDialog=false
+  onRepay(debtor,creditor,amount,note)
+  payDialog=false
  }
 }
 
 @Composable
-private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, repayment:Boolean=false, save:(String,String,Long,String)->Unit) {
+private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, repayment:Boolean=false, save:suspend (String,String,Long,String)->Unit) {
  var debtor by remember { mutableStateOf("") }
  var creditor by remember { mutableStateOf("") }
  var amount by remember { mutableStateOf("") }
  var note by remember { mutableStateOf("") }
  var error by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ val scope = rememberCoroutineScope()
  AlertDialog(onDismissRequest=dismiss,containerColor=Panel,
   title={Text(title,color=Gold,fontWeight=FontWeight.Bold)},
   text={
@@ -140,16 +153,28 @@ private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, rep
     if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
    }
   },
-  confirmButton={TextButton(onClick={
+  confirmButton={TextButton(enabled=!saving,onClick={
    val value=amount.toLongOrNull()
    when {
     debtor.isBlank()||creditor.isBlank()->error="نام هر دو نفر را وارد کن."
     debtor.trim()==creditor.trim()->error="بدهکار و طلبکار باید متفاوت باشند."
     value==null||value<=0L->error="مبلغ معتبر و بیشتر از صفر وارد کن."
-    else->try { save(debtor.trim(),creditor.trim(),value,note.trim()) }
-     catch(e:IllegalArgumentException) { error=if(e.message?.contains("exceeds")==true) "مبلغ بازپرداخت از بدهی باقی‌مانده بیشتر است." else "اطلاعات واردشده معتبر نیست." }
+    else->{
+      saving=true
+      scope.launch {
+       try {
+        save(debtor.trim(),creditor.trim(),value,note.trim())
+       } catch(e:Exception) {
+        error=when {
+         e.message?.contains("exceeds",true)==true -> "مبلغ بازپرداخت از بدهی باقی‌مانده بیشتر است."
+         e.message?.contains("not found",true)==true -> "برای این دو نفر بدهی بازی پیدا نشد."
+         else -> "ذخیره انجام نشد؛ اطلاعات را بررسی کن."
+        }
+       } finally { saving=false }
+      }
+     }
    }
-  }){Text(action,color=Gold)}},
+  }){Text(if(saving) "در حال ذخیره..." else action,color=Gold)}},
   dismissButton={TextButton(onClick=dismiss){Text("انصراف",color=Muted)}}
  )
 }
