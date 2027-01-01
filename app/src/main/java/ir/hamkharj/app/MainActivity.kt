@@ -290,6 +290,18 @@ private fun GroupExpenseDialog(
 @Composable
 private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>, modifier:Modifier=Modifier) {
  val context = androidx.compose.ui.platform.LocalContext.current
+ val reminderPrefs = remember(context) { context.getSharedPreferences("hamkharj_reminders", android.content.Context.MODE_PRIVATE) }
+ var remindersEnabled by remember { mutableStateOf(reminderPrefs.getBoolean("daily_enabled", false)) }
+ val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+  if (granted) {
+   DebtReminderWorker.enable(context)
+   reminderPrefs.edit().putBoolean("daily_enabled", true).apply()
+   remindersEnabled = true
+   Toast.makeText(context, "یادآوری روزانه فعال شد.", Toast.LENGTH_SHORT).show()
+  } else {
+   Toast.makeText(context, "برای یادآوری، اجازه اعلان لازم است.", Toast.LENGTH_LONG).show()
+  }
+ }
  val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
   if (uri != null) {
    val balancesForPdf = FinanceEngine.personalBalances(ledger)
@@ -345,6 +357,32 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
   }
   item {
    Button(onClick={ pdfLauncher.launch("HamKharj-Report.pdf") }, modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("دریافت گزارش PDF") }
+  }
+  item {
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+     Column(Modifier.weight(1f)) {
+      Text("یادآوری روزانه بدهی",color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text("هر ۲۴ ساعت یک اعلان برای بررسی حساب‌های باز",color=Muted,fontSize=11.sp)
+     }
+     Switch(checked=remindersEnabled,onCheckedChange={ enabled ->
+      if (!enabled) {
+       DebtReminderWorker.disable(context)
+       reminderPrefs.edit().putBoolean("daily_enabled", false).apply()
+       remindersEnabled = false
+      } else if (android.os.Build.VERSION.SDK_INT >= 33 &&
+       androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+       notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+      } else {
+       DebtReminderWorker.enable(context)
+       reminderPrefs.edit().putBoolean("daily_enabled", true).apply()
+       remindersEnabled = true
+      }
+     })
+    }
+   }
+  }
+  item {
   }
   item {
    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) {
