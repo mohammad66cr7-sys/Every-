@@ -211,13 +211,6 @@ interface HamKharjDao {
         require(recent.none {
             it.title.trim().lowercase() == expense.title.trim().lowercase()
         }) { "Possible duplicate expense" }
-        val recent = findRecentMatchingExpenses(
-            expense.groupId, expense.paidByPersonId, expense.totalAmount,
-            expense.createdAt - 120_000L, expense.createdAt + 120_000L
-        )
-        require(recent.none {
-            it.title.trim().lowercase() == expense.title.trim().lowercase()
-        }) { "Possible duplicate expense" }
         saveExpense(expense)
         saveShares(shares)
     }
