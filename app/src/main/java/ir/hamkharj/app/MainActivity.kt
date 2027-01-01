@@ -28,6 +28,7 @@ import ir.hamkharj.app.data.HamKharjDatabase
 import ir.hamkharj.app.data.HamKharjRepository
 import ir.hamkharj.app.data.PersonalDebtEntity
 import ir.hamkharj.app.data.GroupSummary
+import ir.hamkharj.app.data.GroupExpenseEntity
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -60,7 +61,7 @@ private fun HamKharjApp() {
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, Modifier.padding(pad))
-    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, modifier=Modifier.padding(pad))
+    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
     }, onRepay = { debtor, creditor, amount, note ->
@@ -77,10 +78,12 @@ private fun GroupScreen(
  onCreateGroup: suspend (String, List<String>) -> Unit,
  onAddExpense: suspend (String, String, String, Long, List<String>, List<Long>) -> Unit,
  onDeleteExpense: suspend (String) -> Unit,
+ onUpdateExpense: suspend (String, String, String, String, Long, List<String>, List<Long>) -> Unit,
  modifier: Modifier = Modifier
 ) {
  var showCreate by remember { mutableStateOf(false) }
  var expenseGroup by remember { mutableStateOf<GroupSummary?>(null) }
+ var expenseToEdit by remember { mutableStateOf<Pair<GroupSummary, GroupExpenseEntity>?>(null) }
  var error by remember { mutableStateOf("") }
  val scope = rememberCoroutineScope()
  LazyColumn(modifier.fillMaxSize().padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -128,12 +131,17 @@ private fun GroupScreen(
         Text(expense.title, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold)
         Text(money(expense.totalAmount)+" تومان", color=Muted, fontSize=12.sp)
        }
-       TextButton(onClick={
-        scope.launch {
-         try { onDeleteExpense(expense.id); error="" }
-         catch(e:Exception) { error="حذف هزینه انجام نشد." }
+       Row(verticalAlignment=Alignment.CenterVertically) {
+        TextButton(onClick={ expenseToEdit = summary to expense }) {
+         Text("ویرایش", color=Gold)
         }
-       }) { Text("حذف", color=Color(0xFFFF7777)) }
+        TextButton(onClick={
+         scope.launch {
+          try { onDeleteExpense(expense.id); error="" }
+          catch(e:Exception) { error="حذف هزینه انجام نشد." }
+         }
+        }) { Text("حذف", color=Color(0xFFFF7777)) }
+       }
       }
      }
     }
@@ -153,6 +161,21 @@ private fun GroupScreen(
      onAddExpense(selected.group.id,title,payer,amount,selected.members.map { it.id },shares)
      expenseGroup=null; error=""
     } catch(e:Exception) { error="ثبت هزینه انجام نشد؛ پرداخت‌کننده و مبلغ را بررسی کن." }
+   }
+  }
+ }
+ expenseToEdit?.let { (selected, expense) ->
+  GroupExpenseDialog(
+   selected,
+   onDismiss={expenseToEdit=null},
+   initialExpense=expense,
+   initialShares=selected.sharesByExpense[expense.id].orEmpty()
+  ) { title,payer,amount,shares ->
+   scope.launch {
+    try {
+     onUpdateExpense(expense.id, selected.group.id, title, payer, amount, selected.members.map { it.id }, shares)
+     expenseToEdit=null; error=""
+    } catch(e:Exception) { error="ویرایش هزینه انجام نشد؛ مبلغ و سهم اعضا را بررسی کن." }
    }
   }
  }
@@ -184,16 +207,22 @@ private fun GroupCreateDialog(onDismiss:()->Unit, onSave:suspend (String,List<St
 }
 
 @Composable
-private fun GroupExpenseDialog(group:GroupSummary,onDismiss:()->Unit,onSave:suspend (String,String,Long,List<Long>)->Unit) {
- var title by remember { mutableStateOf("") }
- var payerName by remember { mutableStateOf(group.members.firstOrNull()?.displayName.orEmpty()) }
- var amount by remember { mutableStateOf("") }
- var shareText by remember { mutableStateOf("") }
+private fun GroupExpenseDialog(
+ group:GroupSummary,
+ onDismiss:()->Unit,
+ initialExpense:GroupExpenseEntity?=null,
+ initialShares:Map<String,Long> = emptyMap(),
+ onSave:suspend (String,String,Long,List<Long>)->Unit
+) {
+ var title by remember(initialExpense?.id) { mutableStateOf(initialExpense?.title.orEmpty()) }
+ var payerName by remember(initialExpense?.id) { mutableStateOf(group.members.firstOrNull { it.id == initialExpense?.paidByPersonId }?.displayName ?: group.members.firstOrNull()?.displayName.orEmpty()) }
+ var amount by remember(initialExpense?.id) { mutableStateOf(initialExpense?.totalAmount?.toString().orEmpty()) }
+ var shareText by remember(initialExpense?.id) { mutableStateOf(if (initialExpense == null) "" else group.members.joinToString("،") { (initialShares[it.id] ?: 0L).toString() }) }
  var error by remember { mutableStateOf("") }
  var saving by remember { mutableStateOf(false) }
  val scope=rememberCoroutineScope()
  AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
-  title={Text("ثبت هزینه در "+group.group.name,color=Gold,fontWeight=FontWeight.Bold)},
+  title={Text((if(initialExpense==null) "ثبت هزینه در " else "ویرایش هزینه در ")+group.group.name,color=Gold,fontWeight=FontWeight.Bold)},
   text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedTextField(title,{title=it;error=""},label={Text("عنوان هزینه")},singleLine=true)
    OutlinedTextField(payerName,{payerName=it;error=""},label={Text("چه کسی پرداخت کرد؟")},singleLine=true)
@@ -216,7 +245,7 @@ private fun GroupExpenseDialog(group:GroupSummary,onDismiss:()->Unit,onSave:susp
     shares.sum()!=value->error="مجموع سهم اعضا باید دقیقاً برابر مبلغ کل باشد."
     else->{saving=true;scope.launch{try{onSave(title.trim(),payer.id,value,shares)}catch(e:Exception){error="ذخیره هزینه ناموفق بود؛ مجموع سهم‌ها را بررسی کن."}finally{saving=false}}}
    }
-  }){Text(if(saving)"در حال ذخیره..." else "ثبت هزینه",color=Gold)}},
+  }){Text(if(saving)"در حال ذخیره..." else if(initialExpense==null) "ثبت هزینه" else "ذخیره تغییرات",color=Gold)}},
   dismissButton={TextButton(onClick=onDismiss){Text("انصراف",color=Muted)}}
  )
 }
