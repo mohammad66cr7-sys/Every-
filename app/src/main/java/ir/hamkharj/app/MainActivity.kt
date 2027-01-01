@@ -151,12 +151,22 @@ private fun GroupScreen(
        Column(Modifier.weight(1f)) {
         Text(expense.title, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold)
         Text(money(expense.totalAmount)+" تومان", color=Muted, fontSize=12.sp)
+        Text(if(expense.paymentType=="CASH") "پرداخت نقدی" else "پرداخت غیرنقدی", color=Muted, fontSize=10.sp)
+        Text(when(expense.status) { "PENDING" -> "در انتظار تأیید"; "APPROVED" -> "تأیید شده"; else -> "رد شده" }, color=if(expense.status=="REJECTED") Color(0xFFFF7777) else Gold, fontSize=10.sp)
         Text(persianDateTime(expense.createdAt), color=Muted, fontSize=10.sp)
         TextButton(onClick={ expenseToView = summary to expense }, contentPadding=PaddingValues(0.dp)) { Text("جزئیات هزینه", color=Gold, fontSize=11.sp) }
        }
        Row(verticalAlignment=Alignment.CenterVertically) {
-        TextButton(onClick={ expenseToEdit = summary to expense }) {
-         Text("ویرایش", color=Gold)
+        if(expense.status=="PENDING") {
+         TextButton(onClick={
+          scope.launch { try { onReviewExpense(expense.id,true); error="" } catch(e:Exception) { error="تأیید هزینه انجام نشد." } }
+         }) { Text("تأیید",color=Gold) }
+         TextButton(onClick={
+          scope.launch { try { onReviewExpense(expense.id,false); error="" } catch(e:Exception) { error="رد هزینه انجام نشد." } }
+         }) { Text("رد",color=Color(0xFFFF7777)) }
+         TextButton(onClick={ expenseToEdit = summary to expense }) {
+          Text("ویرایش", color=Gold)
+         }
         }
         TextButton(onClick={
          scope.launch {
@@ -231,6 +241,8 @@ private fun GroupScreen(
     Text("عنوان: "+expense.title,color=Color.White)
     Text("پرداخت‌کننده: "+payer,color=Muted)
     Text("مبلغ کل: "+money(expense.totalAmount)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
+    Text("روش پرداخت: "+if(expense.paymentType=="CASH") "نقدی" else "غیرنقدی",color=Muted)
+    Text("وضعیت: "+when(expense.status) { "PENDING" -> "در انتظار تأیید"; "APPROVED" -> "تأیید شده"; else -> "رد شده" },color=if(expense.status=="REJECTED") Color(0xFFFF7777) else Gold)
     Text("تاریخ: "+persianDateTime(expense.createdAt),color=Muted)
     Divider(color=Gold.copy(alpha=0.35f))
     Text("سهم اعضا",color=Gold,fontWeight=FontWeight.SemiBold)
