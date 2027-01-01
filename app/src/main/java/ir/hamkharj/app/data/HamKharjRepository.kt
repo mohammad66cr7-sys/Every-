@@ -152,4 +152,26 @@ class HamKharjRepository(private val dao: HamKharjDao) {
     suspend fun repay(debtorId: String, creditorId: String, amount: Long, note: String, paidAt: Long, paymentId: String) {
         dao.repayPairSafely(debtorId, creditorId, amount, paidAt, note, paymentId)
     }
+
+    suspend fun deletePersonalEntry(entryId: String, kind: PersonalEntryKind) {
+        require(entryId.isNotBlank())
+        if (kind == PersonalEntryKind.DEBT) dao.deletePersonalDebtSafely(entryId)
+        else dao.deletePaymentSafely(entryId)
+    }
+
+    suspend fun updatePersonalEntry(
+        entryId: String,
+        kind: PersonalEntryKind,
+        amount: Long,
+        note: String
+    ) {
+        require(amount > 0L) { "Amount must be positive" }
+        if (kind == PersonalEntryKind.DEBT) {
+            val old = dao.findDebt(entryId) ?: throw IllegalArgumentException("Debt not found")
+            dao.updatePersonalDebtSafely(old.copy(originalAmount = amount, note = note.trim()))
+        } else {
+            val old = dao.findPayment(entryId) ?: throw IllegalArgumentException("Payment not found")
+            dao.updatePaymentSafely(old.copy(amount = amount, note = note.trim()))
+        }
+    }
 }
