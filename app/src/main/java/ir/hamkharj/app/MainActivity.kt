@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -276,6 +277,10 @@ private fun GroupManageDialog(
  var error by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) }
  val scope=rememberCoroutineScope()
+ LaunchedEffect(userId) {
+  if(userId!=null) runCatching { onlineGroups=client.loadOnlineGroups() }
+  else onlineGroups=emptyList()
+ }
  AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
   title={Text("مدیریت گروه",color=Gold,fontWeight=FontWeight.Bold)},
   text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -826,6 +831,10 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var publishableKey by remember { mutableStateOf(saved?.publishableKey.orEmpty()) }
  var phone by remember { mutableStateOf("") }
  var otp by remember { mutableStateOf("") }
+ var onlineGroupName by remember { mutableStateOf("") }
+ var inviteCode by remember { mutableStateOf("") }
+ var generatedInvite by remember { mutableStateOf("") }
+ var onlineGroups by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
  var configured by remember { mutableStateOf(client.isConfigured()) }
  var userId by remember { mutableStateOf(client.currentSession()?.userId) }
  var busy by remember { mutableStateOf(false) }
@@ -892,8 +901,54 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
     }
    }
   }
+  if(userId!=null) {
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+      Text("گروه‌های آنلاین",color=Gold,fontSize=16.sp,fontWeight=FontWeight.Bold)
+      OutlinedTextField(onlineGroupName,{onlineGroupName=it},modifier=Modifier.fillMaxWidth(),label={Text("نام گروه جدید")},singleLine=true)
+      Button(enabled=!busy && onlineGroupName.isNotBlank(),onClick={
+       busy=true
+       scope.launch { try {
+        client.createOnlineGroup(onlineGroupName).also { onlineGroupName="";onlineGroups=client.loadOnlineGroups();message="گروه آنلاین ساخته شد." }
+       } catch(e:Exception) { message=e.message ?: "ساخت گروه انجام نشد." } finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("ساخت گروه آنلاین") }
+      if(onlineGroups.isEmpty()) Text("هنوز گروه آنلاینی به این حساب وصل نیست.",color=Muted,fontSize=12.sp)
+      onlineGroups.forEach { group ->
+       Divider(color=Color.DarkGray)
+       Text(group.optString("name"),color=Color.White,fontWeight=FontWeight.SemiBold)
+       Text("شناسه: "+group.optString("id"),color=Muted,fontSize=9.sp)
+       OutlinedButton(enabled=!busy,onClick={
+        busy=true
+        scope.launch { try { generatedInvite=client.createInvite(group.optString("id"));message="کد دعوت ساخته شد." }
+         catch(e:Exception) { message=e.message ?: "ساخت کد دعوت انجام نشد." } finally { busy=false } }
+       },modifier=Modifier.fillMaxWidth()) { Text("ساخت کد دعوت برای این گروه",color=Gold) }
+      }
+      if(generatedInvite.isNotBlank()) {
+       Text("کد دعوت:",color=Gold,fontWeight=FontWeight.Bold)
+       SelectionContainer { Text(generatedInvite,color=Color.White,fontSize=14.sp) }
+       Text("این کد را فقط با اعضای موردنظر به اشتراک بگذار.",color=Muted,fontSize=11.sp)
+      }
+     }
+    }
+   }
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+      Text("پیوستن به گروه با کد دعوت",color=Gold,fontSize=16.sp,fontWeight=FontWeight.Bold)
+      OutlinedTextField(inviteCode,{inviteCode=it.trim()},modifier=Modifier.fillMaxWidth(),label={Text("کد دعوت ۳۶ کاراکتری")},singleLine=true)
+      Button(enabled=!busy && inviteCode.length==36,onClick={
+       busy=true
+       scope.launch { try { client.acceptInvite(inviteCode);inviteCode="";onlineGroups=client.loadOnlineGroups();message="با موفقیت به گروه پیوستی." }
+        catch(e:Exception) { message=e.message ?: "پذیرش دعوت انجام نشد." } finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("پذیرش دعوت") }
+      if(message.isNotBlank()) Text(message,color=if(message.contains("نشد")||message.contains("خطا")) Color(0xFFFF7777) else Gold,fontSize=12.sp)
+     }
+    }
+   }
+  }
   item {
-   InfoCard("این مرحله اتصال سرور و ورود امن را آماده می‌کند. همگام‌سازی خودکار گروه‌ها و بدهی‌ها هنوز فعال نشده و تا تکمیل آن، اطلاعات در همین گوشی ذخیره می‌شوند.")
+   InfoCard("گروه‌های این بخش در سرور ساخته می‌شوند و دعوت اعضا بین حساب‌ها کار می‌کند. هزینه‌ها و بدهی‌های ثبت‌شده قبلی هنوز خودکار منتقل نمی‌شوند؛ اتصال و همگام‌سازی تراکنش‌ها در مرحله بعد تکمیل می‌شود.")
   }
  }
 }
