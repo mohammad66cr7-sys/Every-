@@ -212,7 +212,9 @@ private fun GroupScreen(
     try {
      onAddExpense(selected.group.id,title,payer,amount,selected.members.map { it.id },shares,paymentType)
      expenseGroup=null; error=""
-    } catch(e:Exception) { error="ثبت هزینه انجام نشد؛ پرداخت‌کننده و مبلغ را بررسی کن." }
+    } catch(e:Exception) {
+     error=if(e.message?.contains("Possible duplicate",true)==true) "هزینه‌ای با همین عنوان، مبلغ و پرداخت‌کننده به‌تازگی ثبت شده است." else "ثبت هزینه انجام نشد؛ پرداخت‌کننده و مبلغ را بررسی کن."
+    }
    }
   }
  }
