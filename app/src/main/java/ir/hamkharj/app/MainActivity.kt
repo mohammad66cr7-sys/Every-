@@ -831,6 +831,12 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var inviteCode by remember { mutableStateOf("") }
  var generatedInvite by remember { mutableStateOf("") }
  var onlineGroups by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
+ var activeOnlineGroup by remember { mutableStateOf<org.json.JSONObject?>(null) }
+ var onlineMembers by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
+ var onlineExpenses by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
+ var onlineExpenseTitle by remember { mutableStateOf("") }
+ var onlineExpenseAmount by remember { mutableStateOf("") }
+ var onlinePaymentType by remember { mutableStateOf("CASH") }
  var configured by remember { mutableStateOf(client.isConfigured()) }
  var userId by remember { mutableStateOf(client.currentSession()?.userId) }
  var busy by remember { mutableStateOf(false) }
@@ -920,6 +926,15 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
        Text("شناسه: "+group.optString("id"),color=Muted,fontSize=9.sp)
        OutlinedButton(enabled=!busy,onClick={
         busy=true
+        scope.launch { try {
+         onlineMembers=client.loadOnlineGroupMembers(group.optString("id"))
+         onlineExpenses=client.loadOnlineExpenses(group.optString("id"))
+         activeOnlineGroup=group
+         message="اطلاعات گروه دریافت شد."
+        } catch(e:Exception) { message=e.message ?: "بارگذاری گروه انجام نشد." } finally { busy=false } }
+       },modifier=Modifier.fillMaxWidth()) { Text("بازکردن و مشاهده هزینه‌ها",color=Gold) }
+       OutlinedButton(enabled=!busy,onClick={
+        busy=true
         scope.launch { try { generatedInvite=client.createInvite(group.optString("id"));message="کد دعوت ساخته شد." }
          catch(e:Exception) { message=e.message ?: "ساخت کد دعوت انجام نشد." } finally { busy=false } }
        },modifier=Modifier.fillMaxWidth()) { Text("ساخت کد دعوت برای این گروه",color=Gold) }
@@ -947,8 +962,69 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
     }
    }
   }
+  if(activeOnlineGroup!=null) {
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+      Text("گروه: "+activeOnlineGroup!!.optString("name"),color=Gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+      Text("اعضای گروه",color=Color.White,fontWeight=FontWeight.SemiBold)
+      onlineMembers.forEach { member ->
+       val profile=member.optJSONObject("profiles")
+       val memberId=member.optString("user_id")
+       Text((profile?.optString("display_name")?.takeIf { it.isNotBlank() } ?: "عضو "+memberId.take(8))+"  •  "+memberId.take(8),color=Muted,fontSize=11.sp)
+      }
+      Divider(color=Color.DarkGray)
+      Text("ثبت هزینه آنلاین",color=Gold,fontWeight=FontWeight.SemiBold)
+      OutlinedTextField(onlineExpenseTitle,{onlineExpenseTitle=it},modifier=Modifier.fillMaxWidth(),label={Text("عنوان هزینه")},singleLine=true)
+      OutlinedTextField(onlineExpenseAmount,{onlineExpenseAmount=it.filter(Char::isDigit)},modifier=Modifier.fillMaxWidth(),label={Text("مبلغ به تومان")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+       OutlinedButton(onClick={onlinePaymentType="CASH"}) { Text(if(onlinePaymentType=="CASH") "✓ نقدی" else "نقدی",color=Gold) }
+       OutlinedButton(onClick={onlinePaymentType="NON_CASH"}) { Text(if(onlinePaymentType=="NON_CASH") "✓ غیرنقدی" else "غیرنقدی",color=Gold) }
+      }
+      Text("هزینه به‌طور مساوی بین اعضای آنلاین تقسیم می‌شود؛ باقیمانده تومان نیز بین اعضای اول پخش می‌شود.",color=Muted,fontSize=10.sp)
+      Button(enabled=!busy && onlineExpenseTitle.isNotBlank() && onlineExpenseAmount.toLongOrNull()?.let { it>0 }==true && onlineMembers.isNotEmpty(),onClick={
+       val total=onlineExpenseAmount.toLongOrNull() ?: 0L
+       val base=total/onlineMembers.size
+       val remainder=(total%onlineMembers.size).toInt()
+       val shares=onlineMembers.mapIndexed { index, member -> member.optString("user_id") to (base + if(index<remainder) 1 else 0) }
+       busy=true
+       scope.launch { try {
+        client.createOnlineExpense(activeOnlineGroup!!.optString("id"),onlineExpenseTitle,total,userId!!,onlinePaymentType,shares)
+        onlineExpenseTitle="";onlineExpenseAmount=""
+        onlineExpenses=client.loadOnlineExpenses(activeOnlineGroup!!.optString("id"))
+        message="هزینه آنلاین ثبت شد و در انتظار تأیید عضو دیگر است."
+       } catch(e:Exception) { message=e.message ?: "ثبت هزینه انجام نشد." } finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("ثبت هزینه آنلاین") }
+      Divider(color=Color.DarkGray)
+      Text("تاریخچه هزینه‌ها",color=Gold,fontWeight=FontWeight.SemiBold)
+      if(onlineExpenses.isEmpty()) Text("هنوز هزینه‌ای ثبت نشده است.",color=Muted,fontSize=12.sp)
+      onlineExpenses.forEach { expense ->
+       val status=expense.optString("status")
+       Text(expense.optString("title")+" — "+expense.optLong("total_amount")+" تومان",color=Color.White,fontWeight=FontWeight.SemiBold)
+       Text("وضعیت: "+when(status) { "APPROVED"->"تأییدشده";"REJECTED"->"ردشده";else->"در انتظار تأیید" },color=Muted,fontSize=11.sp)
+       if(status=="PENDING" && expense.optString("created_by")!=userId) {
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+         OutlinedButton(enabled=!busy,onClick={
+          busy=true
+          scope.launch { try { client.reviewOnlineExpense(expense.optString("id"),true);onlineExpenses=client.loadOnlineExpenses(activeOnlineGroup!!.optString("id")) }
+           catch(e:Exception) { message=e.message ?: "تأیید انجام نشد." } finally { busy=false } }
+         },modifier=Modifier.weight(1f)) { Text("تأیید",color=Gold) }
+         OutlinedButton(enabled=!busy,onClick={
+          busy=true
+          scope.launch { try { client.reviewOnlineExpense(expense.optString("id"),false);onlineExpenses=client.loadOnlineExpenses(activeOnlineGroup!!.optString("id")) }
+           catch(e:Exception) { message=e.message ?: "رد هزینه انجام نشد." } finally { busy=false } }
+         },modifier=Modifier.weight(1f)) { Text("رد",color=Color(0xFFFF7777)) }
+        }
+       }
+       Divider(color=Color.DarkGray)
+      }
+      OutlinedButton(onClick={activeOnlineGroup=null},modifier=Modifier.fillMaxWidth()) { Text("بستن گروه",color=Gold) }
+     }
+    }
+   }
+  }
   item {
-   InfoCard("گروه‌های این بخش در سرور ساخته می‌شوند و دعوت اعضا بین حساب‌ها کار می‌کند. هزینه‌ها و بدهی‌های ثبت‌شده قبلی هنوز خودکار منتقل نمی‌شوند؛ اتصال و همگام‌سازی تراکنش‌ها در مرحله بعد تکمیل می‌شود.")
+   InfoCard("گروه‌های آنلاین، دعوت اعضا، ثبت هزینه، تقسیم مساوی و تأیید/رد هزینه در سرور فعال شده‌اند. بدهی‌های شخصی و انتقال داده‌های قدیمی هنوز نیاز به تکمیل رابط و همگام‌سازی دارند.")
   }
  }
 }
