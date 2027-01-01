@@ -199,7 +199,7 @@ private fun GroupCreateDialog(onDismiss:()->Unit, onSave:suspend (String,List<St
    if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
   }},
   confirmButton={TextButton(enabled=!saving,onClick={
-   val list=members.split("،",",").map{it.trim()}.filter{it.isNotEmpty()}.distinctBy{it.lowercase()}
+   val list=members.split(',', '،').map{it.trim()}.filter{it.isNotEmpty()}.distinctBy{it.lowercase()}
    if(name.isBlank()||list.size<2) error="نام گروه و حداقل دو عضو لازم است."
    else { saving=true; scope.launch { try { onSave(name.trim(),list) } catch(e:Exception) { error="ساخت گروه ناموفق بود."; saving=false } } }
   }){Text(if(saving)"در حال ذخیره..." else "ساخت گروه",color=Gold)}},
