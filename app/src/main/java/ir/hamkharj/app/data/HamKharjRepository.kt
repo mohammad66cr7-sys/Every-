@@ -113,6 +113,11 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         )
     }
 
+    suspend fun deleteGroupExpense(expenseId: String) {
+        require(expenseId.isNotBlank())
+        dao.deleteGroupExpenseSafely(expenseId)
+    }
+
     suspend fun addDebt(debt: PersonalDebtEntity) {
         dao.addDebtSafely(debt)
     }
