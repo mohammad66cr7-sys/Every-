@@ -33,6 +33,9 @@ interface HamKharjDao {
     @Query("SELECT * FROM personal_debts WHERE id = :debtId LIMIT 1")
     suspend fun findDebt(debtId: String): PersonalDebtEntity?
 
+    @Query("SELECT * FROM personal_debts WHERE debtorId = :debtorId AND creditorId = :creditorId ORDER BY createdAt ASC")
+    suspend fun debtsForPair(debtorId: String, creditorId: String): List<PersonalDebtEntity>
+
     @Query("SELECT * FROM debt_payments WHERE debtId = :debtId")
     suspend fun paymentsForDebt(debtId: String): List<DebtPaymentEntity>
 
@@ -49,6 +52,37 @@ interface HamKharjDao {
         require(debt.debtorId != debt.creditorId) { "Debtor and creditor must differ" }
         require(debt.originalAmount > 0L) { "Debt amount must be positive" }
         insertDebt(debt)
+    }
+
+    /** Allocates a pair-level repayment across oldest open debts atomically. */
+    @Transaction
+    suspend fun repayPairSafely(
+        debtorId: String,
+        creditorId: String,
+        amount: Long,
+        paidAt: Long,
+        note: String,
+        paymentIdPrefix: String
+    ) {
+        require(amount > 0L) { "Payment must be positive" }
+        val debts = debtsForPair(debtorId, creditorId)
+        var remainingToPay = amount
+        for (debt in debts) {
+            if (remainingToPay == 0L) break
+            val outstanding = debt.originalAmount - paidAmount(debt.id)
+            if (outstanding <= 0L) continue
+            val part = minOf(outstanding, remainingToPay)
+            addPayment(DebtPaymentEntity(
+                id = paymentIdPrefix + "-" + debt.id,
+                debtId = debt.id,
+                payerId = debtorId,
+                amount = part,
+                paidAt = paidAt,
+                note = note
+            ))
+            remainingToPay -= part
+        }
+        require(remainingToPay == 0L) { "Payment exceeds outstanding debt" }
     }
 
     /**
