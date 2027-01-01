@@ -55,6 +55,15 @@ interface HamKharjDao {
     @Query("SELECT * FROM personal_debts WHERE id = :debtId LIMIT 1")
     suspend fun findDebt(debtId: String): PersonalDebtEntity?
 
+    @Query("""
+        SELECT d.* FROM personal_debts d
+        LEFT JOIN debt_payments p ON p.debtId = d.id
+        WHERE d.dueDateEpochDay = :epochDay
+        GROUP BY d.id
+        HAVING d.originalAmount > COALESCE(SUM(p.amount), 0)
+    """)
+    suspend fun findOpenDebtsDueOn(epochDay: Long): List<PersonalDebtEntity>
+
     @Query("SELECT * FROM personal_debts WHERE debtorId = :debtorId AND creditorId = :creditorId ORDER BY createdAt ASC")
     suspend fun debtsForPair(debtorId: String, creditorId: String): List<PersonalDebtEntity>
 
