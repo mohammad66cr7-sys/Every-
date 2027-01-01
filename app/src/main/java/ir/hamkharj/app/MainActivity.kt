@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -812,6 +813,87 @@ private fun PlaceholderScreen(modifier:Modifier,title:String,subtitle:String) {
    Text(title,color=Gold,fontWeight=FontWeight.Bold,fontSize=24.sp)
    Spacer(Modifier.height(8.dp)); Text(subtitle,color=Muted,textAlign=TextAlign.Center)
    Spacer(Modifier.height(16.dp)); Text("این بخش در مرحله بعدی توسعه تکمیل می‌شود.",color=Color.White,fontSize=12.sp)
+  }
+ }
+}
+
+@Composable
+private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
+ val context=androidx.compose.ui.platform.LocalContext.current
+ val configStore=remember(context) { SupabaseConfigStore(context) }
+ val saved=remember(context) { configStore.load() }
+ var projectUrl by remember { mutableStateOf(saved?.projectUrl.orEmpty()) }
+ var publishableKey by remember { mutableStateOf(saved?.publishableKey.orEmpty()) }
+ var phone by remember { mutableStateOf("") }
+ var otp by remember { mutableStateOf("") }
+ var configured by remember { mutableStateOf(client.isConfigured()) }
+ var userId by remember { mutableStateOf(client.currentSession()?.userId) }
+ var busy by remember { mutableStateOf(false) }
+ var otpSent by remember { mutableStateOf(false) }
+ var message by remember { mutableStateOf("") }
+ val scope=rememberCoroutineScope()
+
+ LazyColumn(modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  item {
+   Spacer(Modifier.height(12.dp))
+   Text("اتصال و همگام‌سازی",color=Color.White,fontSize=26.sp,fontWeight=FontWeight.Bold)
+   Text("اتصال امن حساب هم‌خرج به سرور اختصاصی",color=Muted,fontSize=13.sp)
+  }
+  item {
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+     Text("تنظیمات سرور",color=Gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+     OutlinedTextField(projectUrl,{projectUrl=it;message=""},modifier=Modifier.fillMaxWidth(),label={Text("Supabase Project URL")},placeholder={Text("https://xxxxx.supabase.co")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Uri))
+     OutlinedTextField(publishableKey,{publishableKey=it;message=""},modifier=Modifier.fillMaxWidth(),label={Text("Publishable / anon key")},singleLine=true,visualTransformation=PasswordVisualTransformation())
+     Button(enabled=!busy && projectUrl.isNotBlank() && publishableKey.isNotBlank(),onClick={
+      try { configStore.save(projectUrl,publishableKey);configured=true;message="تنظیمات سرور ذخیره شد." }
+      catch(e:Exception) { message=e.message ?: "تنظیمات معتبر نیست." }
+     },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) {
+      Text("ذخیره تنظیمات سرور")
+     }
+     Text("فقط Project URL و کلید عمومی را وارد کن؛ هرگز service_role یا secret key را اینجا قرار نده.",color=Muted,fontSize=10.sp)
+    }
+   }
+  }
+  item {
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+     Text("ورود با شماره موبایل",color=Gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+     if(userId!=null) {
+      Text("حساب متصل است",color=Gold,fontWeight=FontWeight.SemiBold)
+      Text("شناسه حساب: "+userId!!.take(8)+"…",color=Muted,fontSize=11.sp)
+      OutlinedButton(enabled=!busy,onClick={
+       busy=true
+       scope.launch { try { client.signOut();userId=null;otpSent=false;message="از حساب خارج شدی." } catch(e:Exception) { message="خروج انجام نشد." } finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth()) { Text("خروج از حساب",color=Gold) }
+     } else {
+      OutlinedTextField(phone,{phone=it;message=""},modifier=Modifier.fillMaxWidth(),label={Text("شماره با کد کشور")},placeholder={Text("+989121234567")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone))
+      if(otpSent) {
+       OutlinedTextField(otp,{otp=it.filter(Char::isDigit);message=""},modifier=Modifier.fillMaxWidth(),label={Text("کد پیامکی")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+       Button(enabled=!busy && otp.isNotBlank(),onClick={
+        busy=true
+        scope.launch { try { val session=client.verifyPhoneOtp(phone,otp);userId=session.userId;message="ورود موفق بود.";otpSent=false }
+         catch(e:Exception) { message=e.message ?: "کد تأیید نامعتبر است." }
+         finally { busy=false }
+        }
+       },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text(if(busy) "در حال بررسی..." else "تأیید کد و ورود") }
+      } else {
+       Button(enabled=configured && !busy && phone.isNotBlank(),onClick={
+        busy=true
+        scope.launch { try { client.sendPhoneOtp(phone);otpSent=true;message="کد تأیید ارسال شد." }
+         catch(e:Exception) { message=e.message ?: "ارسال کد انجام نشد." }
+         finally { busy=false }
+        }
+       },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text(if(busy) "در حال ارسال..." else "ارسال کد پیامکی") }
+      }
+     }
+     if(message.isNotBlank()) Text(message,color=if(message.contains("نشد")||message.contains("نامعتبر")||message.contains("خطا")) Color(0xFFFF7777) else Gold,fontSize=12.sp)
+     if(!configured) Text("ابتدا تنظیمات سرور را ذخیره کن. ورود پیامکی به فعال بودن Phone Auth و سرویس پیامک در Supabase نیاز دارد.",color=Muted,fontSize=11.sp)
+    }
+   }
+  }
+  item {
+   InfoCard("این مرحله اتصال سرور و ورود امن را آماده می‌کند. همگام‌سازی خودکار گروه‌ها و بدهی‌ها هنوز فعال نشده و تا تکمیل آن، اطلاعات در همین گوشی ذخیره می‌شوند.")
   }
  }
 }
