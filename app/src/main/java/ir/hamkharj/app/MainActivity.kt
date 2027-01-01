@@ -1,11 +1,14 @@
 package ir.hamkharj.app
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Groups
@@ -16,67 +19,182 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.hamkharj.app.domain.*
+import java.util.UUID
 
-private val Ink=Color(0xFF090909)
-private val Panel=Color(0xFF171717)
-private val Gold=Color(0xFFD6B15E)
-private val Muted=Color(0xFFB5B0A4)
-class MainActivity:ComponentActivity(){
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{HamKharjApp()}}
-}
-@Composable private fun HamKharjApp(){
- var selected by remember{mutableIntStateOf(0)}
- MaterialTheme(colorScheme=darkColorScheme(background=Ink,surface=Panel,primary=Gold,onPrimary=Ink,onBackground=Color.White,onSurface=Color.White)){
-  Scaffold(containerColor=Ink,bottomBar={
-   NavigationBar(containerColor=Panel,contentColor=Gold){
-    NavigationBarItem(selected==0,{selected=0},icon={Icon(Icons.Default.AccountBalanceWallet,null)},label={Text("خانه")})
-    NavigationBarItem(selected==1,{selected=1},icon={Icon(Icons.Default.Groups,null)},label={Text("گروه‌ها")})
-    NavigationBarItem(selected==2,{selected=2},icon={Icon(Icons.Default.Person,null)},label={Text("بدهی‌ها")})
-   }
-  }){padding->when(selected){
-   0->HomeScreen(Modifier.padding(padding))
-   1->PlaceholderScreen(Modifier.padding(padding),"گروه‌های من","مدیریت هزینه‌های سفر، خانواده و دوستان")
-   else->PlaceholderScreen(Modifier.padding(padding),"حساب بدهی و طلب","ثبت دقیق اینکه چه کسی به چه کسی بدهکار است")
-  }}
+private val Ink = Color(0xFF090909)
+private val Panel = Color(0xFF171717)
+private val Gold = Color(0xFFD6B15E)
+private val Muted = Color(0xFFB5B0A4)
+
+class MainActivity : ComponentActivity() {
+ override fun onCreate(savedInstanceState: Bundle?) {
+  super.onCreate(savedInstanceState)
+  setContent { HamKharjApp() }
  }
 }
-@Composable private fun HomeScreen(modifier:Modifier=Modifier){
- LazyColumn(modifier.fillMaxSize().padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-  item{
-   Spacer(Modifier.height(22.dp))
+
+@Composable
+private fun HamKharjApp() {
+ var tab by remember { mutableIntStateOf(0) }
+ var ledger by remember { mutableStateOf(emptyList<PersonalDebtEntry>()) }
+ MaterialTheme(colorScheme = darkColorScheme(background=Ink, surface=Panel, primary=Gold, onPrimary=Ink, onBackground=Color.White, onSurface=Color.White)) {
+  Scaffold(containerColor=Ink, bottomBar={
+   NavigationBar(containerColor=Panel, contentColor=Gold) {
+    NavigationBarItem(tab==0,{tab=0},icon={Icon(Icons.Default.AccountBalanceWallet,null)},label={Text("خانه")})
+    NavigationBarItem(tab==1,{tab=1},icon={Icon(Icons.Default.Groups,null)},label={Text("گروه‌ها")})
+    NavigationBarItem(tab==2,{tab=2},icon={Icon(Icons.Default.Person,null)},label={Text("بدهی‌ها")})
+   }
+  }) { pad ->
+   when(tab) {
+    0 -> HomeScreen(ledger, Modifier.padding(pad))
+    1 -> PlaceholderScreen(Modifier.padding(pad),"گروه‌های من","مدیریت هزینه‌های سفر، خانواده و دوستان")
+    else -> DebtScreen(ledger,{ledger=it},Modifier.padding(pad))
+   }
+  }
+ }
+}
+
+@Composable
+private fun HomeScreen(ledger:List<PersonalDebtEntry>, modifier:Modifier=Modifier) {
+ val total = FinanceEngine.personalBalances(ledger).values.sum()
+ LazyColumn(modifier.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
+  item {
+   Spacer(Modifier.height(18.dp))
    Text("HAMKHARJ",color=Gold,fontSize=13.sp,letterSpacing=3.sp,fontWeight=FontWeight.Bold)
    Text("هم‌خرج",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
-   Text("حساب‌وکتاب شفاف، بدون دردسر",color=Muted,fontSize=14.sp)
+   Text("حساب‌وکتاب شفاف، بدون دردسر",color=Muted)
   }
-  item{Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()){
-   Column(Modifier.padding(20.dp)){
-    Text("نمای کلی حساب‌ها",color=Muted,fontSize=13.sp);Spacer(Modifier.height(12.dp))
-    Text("هنوز تراکنشی ثبت نشده",color=Color.White,fontSize=20.sp,fontWeight=FontWeight.SemiBold)
-    Text("با ثبت اولین هزینه یا بدهی، وضعیت حساب‌ها اینجا نمایش داده می‌شود.",color=Muted,fontSize=12.sp)
+  item {
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(20.dp)) {
+     Text("مجموع مانده بدهی‌های ثبت‌شده",color=Muted)
+     Spacer(Modifier.height(10.dp))
+     Text(money(total)+" تومان",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
+     Text(if(ledger.isEmpty()) "هنوز تراکنشی ثبت نشده است." else ledger.size.toString()+" تراکنش در این نشست ثبت شده است.",color=Muted,fontSize=12.sp)
+    }
    }
-  }}
-  item{ActionCard("هزینه گروهی","هزینه سفر یا جمع دوستان را تقسیم کن","ثبت هزینه")}
-  item{ActionCard("بدهی و طلب شخصی","حساب دقیق بین خودت و دیگران","ثبت بدهی")}
-  item{Text("طراحی اولیه نسخه ۰٫۱",color=Muted,fontSize=11.sp,textAlign=TextAlign.Center,modifier=Modifier.fillMaxWidth().padding(bottom=18.dp))}
+  }
+  item { ActionCard("هزینه گروهی","هزینه سفر یا جمع دوستان را تقسیم کن","در حال توسعه") }
+  item { ActionCard("بدهی و طلب شخصی","ثبت بدهی، بازپرداخت و مشاهده مانده حساب","از بخش بدهی‌ها") }
  }
 }
-@Composable private fun ActionCard(title:String,subtitle:String,action:String){
- Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()){
-  Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically){
-   Column(Modifier.weight(1f)){Text(title,color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp);Spacer(Modifier.height(5.dp));Text(subtitle,color=Muted,fontSize=12.sp)}
+
+@Composable
+private fun DebtScreen(ledger:List<PersonalDebtEntry>, update:(List<PersonalDebtEntry>)->Unit, modifier:Modifier=Modifier) {
+ var debtDialog by remember { mutableStateOf(false) }
+ var payDialog by remember { mutableStateOf(false) }
+ val balances=FinanceEngine.personalBalances(ledger)
+ LazyColumn(modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  item {
+   Spacer(Modifier.height(18.dp))
+   Text("حساب بدهی و طلب",color=Color.White,fontSize=27.sp,fontWeight=FontWeight.Bold)
+   Text("هر تراکنش مشخص می‌کند چه کسی به چه کسی بدهکار است.",color=Muted,fontSize=13.sp)
+  }
+  item {
+   Row(horizontalArrangement=Arrangement.spacedBy(9.dp),modifier=Modifier.fillMaxWidth()) {
+    Button(onClick={debtDialog=true},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)){Text("ثبت بدهی")}
+    OutlinedButton(onClick={payDialog=true},modifier=Modifier.weight(1f)){Text("ثبت بازپرداخت",color=Gold)}
+   }
+  }
+  item { Text("مانده‌های باز",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp) }
+  if(balances.isEmpty()) item { InfoCard("هنوز بدهی یا طلبی ثبت نشده است.") }
+  else items(balances.entries.toList()) { (pair,amount) -> LedgerCard(pair.first+" به "+pair.second,amount,"مانده بدهی") }
+  item { Text("تاریخچه تراکنش‌ها",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp) }
+  if(ledger.isEmpty()) item { InfoCard("تراکنش‌های ثبت‌شده اینجا نمایش داده می‌شوند.") }
+  items(ledger.reversed()) { entry ->
+   LedgerCard(entry.fromPersonId+" ← "+entry.toPersonId,entry.amount.value,if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید" else "بازپرداخت",entry.note)
+  }
+  item { Spacer(Modifier.height(12.dp)) }
+ }
+ if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note ->
+  update(ledger+PersonalDebtEntry(UUID.randomUUID().toString(),debtor,creditor,Toman(amount),note,PersonalEntryKind.DEBT,System.currentTimeMillis()))
+  debtDialog=false
+ }
+ if(payDialog) TransactionDialog("ثبت بازپرداخت","ثبت پرداخت",{payDialog=false},true) { debtor,creditor,amount,note ->
+  val next=FinanceEngine.recordRepayment(ledger,UUID.randomUUID().toString(),debtor,creditor,Toman(amount),System.currentTimeMillis(),note)
+  update(next); payDialog=false
+ }
+}
+
+@Composable
+private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, repayment:Boolean=false, save:(String,String,Long,String)->Unit) {
+ var debtor by remember { mutableStateOf("") }
+ var creditor by remember { mutableStateOf("") }
+ var amount by remember { mutableStateOf("") }
+ var note by remember { mutableStateOf("") }
+ var error by remember { mutableStateOf("") }
+ AlertDialog(onDismissRequest=dismiss,containerColor=Panel,
+  title={Text(title,color=Gold,fontWeight=FontWeight.Bold)},
+  text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    OutlinedTextField(debtor,{debtor=it;error=""},label={Text("نام بدهکار")},singleLine=true)
+    OutlinedTextField(creditor,{creditor=it;error=""},label={Text("نام طلبکار")},singleLine=true)
+    OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
+    OutlinedTextField(note,{note=it},label={Text("توضیحات (اختیاری)")},singleLine=true)
+    if(repayment) Text("بازپرداخت فقط تا سقف بدهی باز مجاز است.",color=Muted,fontSize=11.sp)
+    if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
+   }
+  },
+  confirmButton={TextButton(onClick={
+   val value=amount.toLongOrNull()
+   when {
+    debtor.isBlank()||creditor.isBlank()->error="نام هر دو نفر را وارد کن."
+    debtor.trim()==creditor.trim()->error="بدهکار و طلبکار باید متفاوت باشند."
+    value==null||value<=0L->error="مبلغ معتبر و بیشتر از صفر وارد کن."
+    else->try { save(debtor.trim(),creditor.trim(),value,note.trim()) }
+     catch(e:IllegalArgumentException) { error=if(e.message?.contains("exceeds")==true) "مبلغ بازپرداخت از بدهی باقی‌مانده بیشتر است." else "اطلاعات واردشده معتبر نیست." }
+   }
+  }){Text(action,color=Gold)}},
+  dismissButton={TextButton(onClick=dismiss){Text("انصراف",color=Muted)}}
+ )
+}
+
+@Composable
+private fun LedgerCard(title:String,amount:Long,subtitle:String,note:String="") {
+ Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+  Column(Modifier.padding(15.dp)) {
+   Text(title,color=Color.White,fontWeight=FontWeight.SemiBold)
+   Spacer(Modifier.height(5.dp))
+   Text(subtitle+": "+money(amount)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
+   if(note.isNotBlank()) Text(note,color=Muted,fontSize=12.sp)
+  }
+ }
+}
+
+private fun money(value:Long):String = value.toString().reversed().chunked(3).joinToString(",").reversed()
+
+@Composable
+private fun InfoCard(message:String) {
+ Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+  Text(message,color=Muted,modifier=Modifier.padding(18.dp),fontSize=13.sp)
+ }
+}
+
+@Composable
+private fun ActionCard(title:String,subtitle:String,action:String) {
+ Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+  Row(Modifier.padding(18.dp),verticalAlignment=Alignment.CenterVertically) {
+   Column(Modifier.weight(1f)) {
+    Text(title,color=Color.White,fontWeight=FontWeight.Bold,fontSize=17.sp)
+    Spacer(Modifier.height(5.dp)); Text(subtitle,color=Muted,fontSize=12.sp)
+   }
    Text(action,color=Gold,fontWeight=FontWeight.Bold,fontSize=12.sp)
   }
  }
 }
-@Composable private fun PlaceholderScreen(modifier:Modifier,title:String,subtitle:String){
- Box(modifier.fillMaxSize().background(Ink).padding(24.dp),contentAlignment=Alignment.Center){
-  Column(horizontalAlignment=Alignment.CenterHorizontally){
-   Text(title,color=Gold,fontWeight=FontWeight.Bold,fontSize=24.sp);Spacer(Modifier.height(8.dp))
-   Text(subtitle,color=Muted,textAlign=TextAlign.Center);Spacer(Modifier.height(16.dp))
-   Text("این بخش در مرحله بعدی توسعه تکمیل می‌شود.",color=Color.White,fontSize=12.sp)
+
+@Composable
+private fun PlaceholderScreen(modifier:Modifier,title:String,subtitle:String) {
+ Box(modifier.fillMaxSize().background(Ink).padding(24.dp),contentAlignment=Alignment.Center) {
+  Column(horizontalAlignment=Alignment.CenterHorizontally) {
+   Text(title,color=Gold,fontWeight=FontWeight.Bold,fontSize=24.sp)
+   Spacer(Modifier.height(8.dp)); Text(subtitle,color=Muted,textAlign=TextAlign.Center)
+   Spacer(Modifier.height(16.dp)); Text("این بخش در مرحله بعدی توسعه تکمیل می‌شود.",color=Color.White,fontSize=12.sp)
   }
  }
 }
