@@ -94,13 +94,17 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         payerId: String,
         total: Long,
         memberIds: List<String>,
+        shareAmounts: List<Long>,
         createdAt: Long
     ) {
         require(total > 0L)
-        val base = total / memberIds.size
-        val remainder = total % memberIds.size
+        require(memberIds.isNotEmpty()) { "At least one participant is required" }
+        require(memberIds.distinct().size == memberIds.size) { "Participants must be unique" }
+        require(shareAmounts.size == memberIds.size) { "Enter one share for each member" }
+        require(shareAmounts.all { it >= 0L }) { "Shares cannot be negative" }
+        require(shareAmounts.fold(0L, Math::addExact) == total) { "Shares must equal expense total" }
         val shares = memberIds.mapIndexed { index, personId ->
-            ExpenseShareEntity(UUID.randomUUID().toString(), "pending", personId, base + if (index < remainder) 1 else 0)
+            ExpenseShareEntity(UUID.randomUUID().toString(), "pending", personId, shareAmounts[index])
         }
         val expenseId = UUID.randomUUID().toString()
         dao.addGroupExpenseSafely(
