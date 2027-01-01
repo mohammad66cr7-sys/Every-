@@ -69,7 +69,7 @@ private fun HamKharjApp() {
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, groups, Modifier.padding(pad))
-    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares, paymentType -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis(), paymentType) }, onReviewExpense = { expenseId, approved -> repository.reviewGroupExpense(expenseId, approved) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onRenameGroup = { id, name -> repository.renameGroup(id, name) }, onAddMember = { id, name -> repository.addGroupMember(id, name) }, onRemoveMember = { id, personId -> repository.removeGroupMember(id, personId) }, onDeleteGroup = { id -> repository.deleteGroup(id) }, modifier=Modifier.padding(pad))
+    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares, paymentType -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis(), paymentType) }, onReviewExpense = { expenseId, approved -> repository.reviewGroupExpense(expenseId, approved) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares, paymentType -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis(), paymentType) }, onRenameGroup = { id, name -> repository.renameGroup(id, name) }, onAddMember = { id, name -> repository.addGroupMember(id, name) }, onRemoveMember = { id, personId -> repository.removeGroupMember(id, personId) }, onDeleteGroup = { id -> repository.deleteGroup(id) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note, dueDateEpochDay ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note, dueDateEpochDay))
     }, onRepay = { debtor, creditor, amount, note ->
@@ -88,7 +88,7 @@ private fun GroupScreen(
  onAddExpense: suspend (String, String, String, Long, List<String>, List<Long>, String) -> Unit,
  onReviewExpense: suspend (String, Boolean) -> Unit,
  onDeleteExpense: suspend (String) -> Unit,
- onUpdateExpense: suspend (String, String, String, String, Long, List<String>, List<Long>) -> Unit,
+ onUpdateExpense: suspend (String, String, String, String, Long, List<String>, List<Long>, String) -> Unit,
  onRenameGroup: suspend (String, String) -> Unit,
  onAddMember: suspend (String, String) -> Unit,
  onRemoveMember: suspend (String, String) -> Unit,
@@ -222,10 +222,10 @@ private fun GroupScreen(
    onDismiss={expenseToEdit=null},
    initialExpense=expense,
    initialShares=selected.sharesByExpense[expense.id].orEmpty()
-  ) { title,payer,amount,shares,_ ->
+  ) { title,payer,amount,shares,paymentType ->
    scope.launch {
     try {
-     onUpdateExpense(expense.id, selected.group.id, title, payer, amount, selected.members.map { it.id }, shares)
+     onUpdateExpense(expense.id, selected.group.id, title, payer, amount, selected.members.map { it.id }, shares, paymentType)
      expenseToEdit=null; error=""
     } catch(e:Exception) { error="ویرایش هزینه انجام نشد؛ مبلغ و سهم اعضا را بررسی کن." }
    }
@@ -413,7 +413,7 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
     add("")
     add("هزینه‌های گروهی")
     add("تعداد گروه‌ها: " + groups.size)
-    add("مجموع هزینه‌ها: " + money(groups.sumOf { group -> group.expenses.sumOf { it.totalAmount } }) + " تومان")
+    add("مجموع هزینه‌ها: " + money(groups.sumOf { group -> group.expenses.filter { it.status=="APPROVED" }.sumOf { it.totalAmount } }) + " تومان")
     groups.forEach { group ->
      add("")
      add("گروه: " + group.group.name)
@@ -441,9 +441,9 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
  val outstanding = personalBalances.values.sum()
  val debtCreated = ledger.filter { it.kind == PersonalEntryKind.DEBT }.sumOf { it.amount.value }
  val repayments = ledger.filter { it.kind == PersonalEntryKind.REPAYMENT }.sumOf { it.amount.value }
- val groupExpenses = groups.sumOf { group -> group.expenses.sumOf { it.totalAmount } }
+ val groupExpenses = groups.sumOf { group -> group.expenses.filter { it.status=="APPROVED" }.sumOf { it.totalAmount } }
  val groupCount = groups.size
- val expenseCount = groups.sumOf { it.expenses.size }
+ val expenseCount = groups.sumOf { group -> group.expenses.count { it.status=="APPROVED" } }
  LazyColumn(modifier.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
   item {
    Spacer(Modifier.height(18.dp))
