@@ -100,6 +100,26 @@ private fun GroupScreen(
      Text(summary.group.name, color=Gold, fontSize=19.sp, fontWeight=FontWeight.Bold)
      Text("اعضا: "+summary.members.joinToString("، "){it.displayName}, color=Muted, fontSize=12.sp)
      Text("تعداد هزینه‌ها: "+summary.expenses.size, color=Color.White, fontSize=12.sp)
+     if (summary.expenses.isNotEmpty()) {
+      Text("وضعیت حساب اعضا", color=Gold, fontWeight=FontWeight.SemiBold, fontSize=14.sp)
+      summary.members.forEach { member ->
+       val balance = summary.netBalances[member.id] ?: 0L
+       val status = when {
+        balance > 0L -> "طلبکار"
+        balance < 0L -> "بدهکار"
+        else -> "تسویه"
+       }
+       Text(member.displayName + ": " + status + " — " + money(kotlin.math.abs(balance)) + " تومان", color=Color.White, fontSize=12.sp)
+      }
+      if (summary.suggestedSettlements.isNotEmpty()) {
+       Text("تسویه‌های پیشنهادی", color=Gold, fontWeight=FontWeight.SemiBold, fontSize=14.sp)
+       summary.suggestedSettlements.forEach { settlement ->
+        val debtor = summary.members.firstOrNull { it.id == settlement.fromPersonId }?.displayName ?: "عضو"
+        val creditor = summary.members.firstOrNull { it.id == settlement.toPersonId }?.displayName ?: "عضو"
+        Text(debtor + " ← " + creditor + " : " + money(settlement.amount.value) + " تومان", color=Muted, fontSize=12.sp)
+       }
+      }
+     }
      Button(onClick={expenseGroup=summary}, colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink), modifier=Modifier.fillMaxWidth()) { Text("ثبت هزینه مشترک") }
      summary.expenses.forEach { expense ->
       Text(expense.title+" — "+money(expense.totalAmount)+" تومان", color=Color.White, fontSize=13.sp)
