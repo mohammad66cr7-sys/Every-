@@ -827,6 +827,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var publishableKey by remember { mutableStateOf(saved?.publishableKey.orEmpty()) }
  var phone by remember { mutableStateOf("") }
  var otp by remember { mutableStateOf("") }
+ var displayName by remember { mutableStateOf("") }
  var onlineGroupName by remember { mutableStateOf("") }
  var inviteCode by remember { mutableStateOf("") }
  var generatedInvite by remember { mutableStateOf("") }
@@ -854,6 +855,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
   if(userId!=null) {
    runCatching { onlineGroups=client.loadOnlineGroups() }
    runCatching { onlineDebts=client.loadOnlinePersonalDebts() }
+   runCatching { displayName=client.loadMyProfileName() }
   } else {
    onlineGroups=emptyList()
    onlineDebts=emptyList()
@@ -923,6 +925,14 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
    item {
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
      Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+      Text("پروفایل آنلاین",color=Gold,fontSize=16.sp,fontWeight=FontWeight.Bold)
+      OutlinedTextField(displayName,{displayName=it},modifier=Modifier.fillMaxWidth(),label={Text("نام نمایشی شما")},singleLine=true)
+      OutlinedButton(enabled=!busy && displayName.trim().length>=2,onClick={
+       busy=true
+       scope.launch { try { client.saveMyProfileName(displayName);onlineMembers=activeOnlineGroup?.let { client.loadOnlineGroupMembers(it.optString("id")) } ?: onlineMembers;message="نام نمایشی ذخیره شد." }
+        catch(e:Exception) { message=e.message ?: "ذخیره نام انجام نشد." } finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth()) { Text("ذخیره نام",color=Gold) }
+      Divider(color=Color.DarkGray)
       Text("گروه‌های آنلاین",color=Gold,fontSize=16.sp,fontWeight=FontWeight.Bold)
       OutlinedTextField(onlineGroupName,{onlineGroupName=it},modifier=Modifier.fillMaxWidth(),label={Text("نام گروه جدید")},singleLine=true)
       Button(enabled=!busy && onlineGroupName.isNotBlank(),onClick={
@@ -982,7 +992,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
       Text("اعضای گروه",color=Color.White,fontWeight=FontWeight.SemiBold)
       onlineMembers.forEach { member ->
        val memberId=member.optString("user_id")
-       Text("عضو "+memberId.take(8),color=Muted,fontSize=11.sp)
+       Text((member.optString("display_name").ifBlank { "عضو" })+" • "+memberId.take(8),color=Muted,fontSize=11.sp)
       }
       val onlineNetBalances=onlineMembers.associate { it.optString("user_id") to 0L }.toMutableMap()
       onlineExpenses.filter { it.optString("status")=="APPROVED" }.forEach { expense ->
@@ -1053,7 +1063,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
       onlineMembers.filter { it.optString("user_id")!=userId }.forEach { member ->
        val memberId=member.optString("user_id")
        OutlinedButton(onClick={selectedDebtPerson=memberId},modifier=Modifier.fillMaxWidth()) {
-        Text((if(selectedDebtPerson==memberId) "✓ " else "")+"عضو "+memberId.take(8),color=if(selectedDebtPerson==memberId) Gold else Color.White)
+        Text((if(selectedDebtPerson==memberId) "✓ " else "")+(member.optString("display_name").ifBlank { "عضو" })+" • "+memberId.take(8),color=if(selectedDebtPerson==memberId) Gold else Color.White)
        }
       }
       Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
