@@ -7,6 +7,8 @@ import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
+import java.net.URLEncoder
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -135,20 +137,50 @@ class SupabaseRestClient(context: Context) {
         request("/rest/v1/rpc/$function", "POST", arguments, session.accessToken)
     }
 
+    suspend fun createOnlineGroup(name: String): String {
+        require(name.trim().isNotEmpty()) { "نام گروه را وارد کن." }
+        val result = rpc("create_expense_group", JSONObject().put("p_name", name.trim()))
+        return result.optString("value").ifBlank { result.optString("id") }
+            .ifBlank { throw IllegalStateException("شناسه گروه از سرور دریافت نشد.") }
+            .removeSurrounding("\"")
+    }
+
+    suspend fun createInvite(groupId: String, days: Int = 7, maxUses: Int = 10): String {
+        val result = rpc("create_group_invite", JSONObject()
+            .put("p_group_id", groupId).put("p_expires_in_days", days).put("p_max_uses", maxUses))
+        return result.optString("value").ifBlank { throw IllegalStateException("کد دعوت دریافت نشد.") }
+            .removeSurrounding("\"")
+    }
+
+    suspend fun acceptInvite(code: String): String {
+        require(code.trim().length == 36) { "کد دعوت معتبر نیست." }
+        val result = rpc("accept_group_invite", JSONObject().put("p_code", code.trim()))
+        return result.optString("value").ifBlank { throw IllegalStateException("پاسخ سرور ناقص است.") }
+            .removeSurrounding("\"")
+    }
+
+    suspend fun loadOnlineGroups(): List<JSONObject> = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val uid = URLEncoder.encode(session.userId, "UTF-8")
+        val result = request("/rest/v1/expense_groups?select=id,name,created_at,group_members!inner(user_id)&group_members.user_id=eq.$uid&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val array = result.optJSONArray("array") ?: JSONArray()
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
     private fun request(path: String, method: String, body: JSONObject, bearer: String? = null): JSONObject {
         val config = configStore.load() ?: throw IllegalStateException("تنظیمات سرور ذخیره نشده است.")
         val connection = (URL(config.projectUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15000
             readTimeout = 20000
-            doOutput = true
+            doOutput = method != "GET"
             setRequestProperty("apikey", config.publishableKey)
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Authorization", "Bearer " + (bearer ?: config.publishableKey))
         }
         try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+            if (method != "GET") connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
@@ -161,8 +193,10 @@ class SupabaseRestClient(context: Context) {
                 }.getOrDefault("")
                 throw IllegalStateException(message.ifBlank { "خطای ارتباط با سرور ($status)" })
             }
-            return if (response.isBlank()) JSONObject() else runCatching { JSONObject(response) }.getOrElse {
-                JSONObject().put("value", response)
+            if (response.isBlank()) return JSONObject()
+            return runCatching { JSONObject(response) }.getOrElse {
+                if (response.trimStart().startsWith("[")) JSONObject().put("array", JSONArray(response))
+                else JSONObject().put("value", response.trim().removeSurrounding("\""))
             }
         } finally {
             connection.disconnect()
