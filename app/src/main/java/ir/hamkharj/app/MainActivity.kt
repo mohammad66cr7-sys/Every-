@@ -277,10 +277,6 @@ private fun GroupManageDialog(
  var error by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) }
  val scope=rememberCoroutineScope()
- LaunchedEffect(userId) {
-  if(userId!=null) runCatching { onlineGroups=client.loadOnlineGroups() }
-  else onlineGroups=emptyList()
- }
  AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
   title={Text("مدیریت گروه",color=Gold,fontWeight=FontWeight.Bold)},
   text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
@@ -841,6 +837,10 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var otpSent by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("") }
  val scope=rememberCoroutineScope()
+ LaunchedEffect(userId) {
+  if(userId!=null) runCatching { onlineGroups=client.loadOnlineGroups() }
+  else onlineGroups=emptyList()
+ }
 
  LazyColumn(modifier.fillMaxSize().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   item {
