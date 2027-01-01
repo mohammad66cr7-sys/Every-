@@ -137,6 +137,89 @@ begin
 end;
 $$;
 
+-- Expense creation and editing are RPC-only so the total of shares is checked atomically.
+create or replace function public.create_group_expense(
+  p_group_id uuid,p_title text,p_total_amount bigint,p_paid_by uuid,
+  p_payment_type text,p_shares jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $
+declare v_expense_id uuid; v_share_total bigint; v_share_count integer; v_member_count integer;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not public.is_group_member(p_group_id) then raise exception 'Not a group member'; end if;
+  if not public.is_group_member_for_user(p_group_id,p_paid_by) then raise exception 'Payer is not a group member'; end if;
+  if length(trim(coalesce(p_title,''))) not between 1 and 160 then raise exception 'Invalid expense title'; end if;
+  if p_total_amount is null or p_total_amount <= 0 then raise exception 'Invalid expense amount'; end if;
+  if p_payment_type not in ('CASH','NON_CASH') then raise exception 'Invalid payment type'; end if;
+  if jsonb_typeof(p_shares) <> 'array' or jsonb_array_length(p_shares)=0 then raise exception 'Shares are required'; end if;
+  select coalesce(sum(x.share_amount),0),count(*),count(distinct x.user_id)
+    into v_share_total,v_share_count,v_member_count
+  from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint);
+  if v_share_total <> p_total_amount or v_share_count <> v_member_count then
+    raise exception 'Shares must be unique and equal the expense total';
+  end if;
+  if exists(
+    select 1 from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint)
+    where x.share_amount < 0 or not public.is_group_member_for_user(p_group_id,x.user_id)
+  ) then raise exception 'Invalid share member or amount'; end if;
+  if exists(
+    select 1 from public.group_expenses e
+    where e.group_id=p_group_id and e.paid_by=p_paid_by
+      and e.total_amount=p_total_amount and lower(trim(e.title))=lower(trim(p_title))
+      and e.created_at > now()-interval '2 minutes'
+  ) then raise exception 'Possible duplicate expense'; end if;
+  insert into public.group_expenses(group_id,title,total_amount,paid_by,created_by,payment_type)
+  values(p_group_id,trim(p_title),p_total_amount,p_paid_by,auth.uid(),p_payment_type)
+  returning id into v_expense_id;
+  insert into public.expense_shares(expense_id,user_id,share_amount)
+  select v_expense_id,x.user_id,x.share_amount
+  from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint);
+  return v_expense_id;
+end;
+$;
+
+create or replace function public.update_group_expense(
+  p_expense_id uuid,p_title text,p_total_amount bigint,p_paid_by uuid,
+  p_payment_type text,p_shares jsonb
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $
+declare v_expense public.group_expenses%rowtype; v_share_total bigint; v_share_count integer; v_member_count integer;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  select * into v_expense from public.group_expenses where id=p_expense_id for update;
+  if not found or v_expense.created_by<>auth.uid() or v_expense.status<>'PENDING' then
+    raise exception 'Only your pending expenses can be edited';
+  end if;
+  if not public.is_group_member_for_user(v_expense.group_id,p_paid_by) then raise exception 'Payer is not a group member'; end if;
+  if length(trim(coalesce(p_title,''))) not between 1 and 160 or p_total_amount<=0 then raise exception 'Invalid expense data'; end if;
+  if p_payment_type not in ('CASH','NON_CASH') then raise exception 'Invalid payment type'; end if;
+  if jsonb_typeof(p_shares)<>'array' or jsonb_array_length(p_shares)=0 then raise exception 'Shares are required'; end if;
+  select coalesce(sum(x.share_amount),0),count(*),count(distinct x.user_id)
+    into v_share_total,v_share_count,v_member_count
+  from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint);
+  if v_share_total<>p_total_amount or v_share_count<>v_member_count then raise exception 'Shares must be unique and equal total'; end if;
+  if exists(select 1 from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint)
+            where x.share_amount<0 or not public.is_group_member_for_user(v_expense.group_id,x.user_id)) then
+    raise exception 'Invalid share member or amount';
+  end if;
+  update public.group_expenses
+  set title=trim(p_title),total_amount=p_total_amount,paid_by=p_paid_by,payment_type=p_payment_type,updated_at=now()
+  where id=p_expense_id;
+  delete from public.expense_shares where expense_id=p_expense_id;
+  insert into public.expense_shares(expense_id,user_id,share_amount)
+  select p_expense_id,x.user_id,x.share_amount
+  from jsonb_to_recordset(p_shares) as x(user_id uuid,share_amount bigint);
+end;
+$;
+
 -- A different member reviews a pending expense; creators cannot approve their own submission.
 create or replace function public.review_group_expense(p_expense_id uuid,p_approved boolean)
 returns void
