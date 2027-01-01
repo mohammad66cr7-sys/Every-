@@ -417,8 +417,8 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
     groups.forEach { group ->
      add("")
      add("گروه: " + group.group.name)
-     add("جمع هزینه‌ها: " + money(group.expenses.sumOf { it.totalAmount }) + " تومان")
-     group.expenses.forEach { expense -> add(expense.title + " | " + money(expense.totalAmount) + " تومان | " + persianDateTime(expense.createdAt)) }
+     add("جمع هزینه‌های تأییدشده: " + money(group.expenses.filter { it.status=="APPROVED" }.sumOf { it.totalAmount }) + " تومان")
+     group.expenses.forEach { expense -> add(expense.title + " | " + money(expense.totalAmount) + " تومان | " + (when(expense.status) { "PENDING" -> "در انتظار تأیید"; "APPROVED" -> "تأیید شده"; else -> "رد شده" }) + " | " + (if(expense.paymentType=="CASH") "نقدی" else "غیرنقدی") + " | " + persianDateTime(expense.createdAt)) }
     }
     add("")
     add("تاریخچه بدهی‌ها و بازپرداخت‌ها")
