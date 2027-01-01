@@ -16,12 +16,12 @@
 ## راه‌اندازی Supabase
 
 1. یک پروژه Supabase مستقل برای «هم‌خرج» بساز؛ پروژه‌های دیگر را به این اپ متصل نکن.
-2. محتوای `schema.sql` را در SQL Editor اجرا کن.
-3. در Authentication، ورود با شماره موبایل (Phone/SMS) را فعال کن و ارائه‌دهنده پیامک را تنظیم کن.
-4. از Project Settings → API این دو مقدار را برای کلاینت Android آماده کن:
+2. محتوای `schema.sql` را در SQL Editor اجرا کن.\n3. سپس `verify_schema.sql` را اجرا کن؛ در صورت موفقیت پیام `HAMKHARJ schema checks passed` نمایش داده می‌شود.
+4. در Authentication، ورود با شماره موبایل (Phone/SMS) را فعال کن و ارائه‌دهنده پیامک را تنظیم کن.
+5. از Project Settings → API این دو مقدار را برای کلاینت Android آماده کن:
    - Project URL
    - publishable/anon key
-5. کلید `service_role` یا secret key را هرگز در APK یا سورس عمومی قرار نده.
+6. کلید `service_role` یا secret key را هرگز در APK یا سورس عمومی قرار نده.
 
 ## RPCهای اصلی
 
