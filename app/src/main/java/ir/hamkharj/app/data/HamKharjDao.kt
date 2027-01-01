@@ -211,6 +211,13 @@ interface HamKharjDao {
         require(recent.none {
             it.title.trim().lowercase() == expense.title.trim().lowercase()
         }) { "Possible duplicate expense" }
+        val recent = findRecentMatchingExpenses(
+            expense.groupId, expense.paidByPersonId, expense.totalAmount,
+            expense.createdAt - 120_000L, expense.createdAt + 120_000L
+        )
+        require(recent.none {
+            it.title.trim().lowercase() == expense.title.trim().lowercase()
+        }) { "Possible duplicate expense" }
         saveExpense(expense)
         saveShares(shares)
     }
@@ -245,6 +252,29 @@ interface HamKharjDao {
 
     @Query("SELECT * FROM group_expenses WHERE id = :expenseId LIMIT 1")
     suspend fun findGroupExpense(expenseId: String): GroupExpenseEntity?
+
+    @Query("""
+        SELECT * FROM group_expenses
+        WHERE groupId = :groupId AND paidByPersonId = :payerId
+          AND totalAmount = :amount AND createdAt BETWEEN :fromTime AND :toTime
+    """)
+    suspend fun findRecentMatchingExpenses(
+        groupId: String, payerId: String, amount: Long, fromTime: Long, toTime: Long
+    ): List<GroupExpenseEntity>
+
+    @Query("UPDATE group_expenses SET status = :status, reviewedByPersonId = :reviewerId WHERE id = :expenseId")
+    suspend fun updateExpenseReview(expenseId: String, status: String, reviewerId: String?)
+
+    @Transaction
+    suspend fun reviewGroupExpenseSafely(expenseId: String, status: String, reviewerId: String?) {
+        require(status == "APPROVED" || status == "REJECTED") { "Invalid review status" }
+        val expense = findGroupExpense(expenseId) ?: throw IllegalArgumentException("Expense not found")
+        require(expense.status == "PENDING") { "Only pending expenses can be reviewed" }
+        if (reviewerId != null) {
+            require(findGroupMember(expense.groupId, reviewerId) != null) { "Reviewer must be a group member" }
+        }
+        updateExpenseReview(expenseId, status, reviewerId)
+    }
 
     @Query("""
         SELECT * FROM group_expenses
