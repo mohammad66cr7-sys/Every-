@@ -34,7 +34,11 @@ data class GroupExpenseEntity(
     val title: String,
     val totalAmount: Long,
     val paidByPersonId: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val paymentType: String = "CASH",
+    val status: String = "APPROVED",
+    val submittedByPersonId: String? = null,
+    val reviewedByPersonId: String? = null
 )
 
 @Entity(tableName = "expense_shares")
