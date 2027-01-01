@@ -32,7 +32,7 @@ import ir.hamkharj.app.data.GroupExpenseEntity
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Date
-import java.util.Locale
+import java.util.Calendar
 
 private val Ink = Color(0xFF090909)
 private val Panel = Color(0xFF171717)
@@ -452,10 +452,34 @@ private fun LedgerCard(title:String,amount:Long,subtitle:String,note:String="") 
 }
 
 private fun persianDateTime(timestamp: Long): String {
- val persianCalendar = android.icu.util.PersianCalendar(Locale("fa", "IR"))
- val formatter = android.icu.text.SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale("fa", "IR"))
- formatter.calendar = persianCalendar
- return formatter.format(Date(timestamp))
+ val calendar = Calendar.getInstance().apply { timeInMillis = timestamp }
+ val gy = calendar.get(Calendar.YEAR)
+ val gm = calendar.get(Calendar.MONTH) + 1
+ val gd = calendar.get(Calendar.DAY_OF_MONTH)
+ val gMonthDays = intArrayOf(0,31,if (gy % 4 == 0 && (gy % 100 != 0 || gy % 400 == 0)) 29 else 28,31,30,31,30,31,31,30,31,30,31)
+ var gy2 = if (gm > 2) gy + 1 else gy
+ var days = 355666 + 365 * gy + (gy2 + 3) / 4 - (gy2 + 99) / 100 + (gy2 + 399) / 400 + gd
+ for (i in 1 until gm) days += gMonthDays[i]
+ var jy = -1595 + 33 * (days / 12053)
+ days %= 12053
+ jy += 4 * (days / 1461)
+ days %= 1461
+ if (days > 365) {
+  jy += (days - 1) / 365
+  days = (days - 1) % 365
+ }
+ val jm: Int
+ val jd: Int
+ if (days < 186) {
+  jm = 1 + days / 31
+  jd = 1 + days % 31
+ } else {
+  jm = 7 + (days - 186) / 30
+  jd = 1 + (days - 186) % 30
+ }
+ val hour = calendar.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
+ val minute = calendar.get(Calendar.MINUTE).toString().padStart(2, '0')
+ return "%04d/%02d/%02d - %s:%s".format(jy, jm, jd, hour, minute)
 }
 
 private fun money(value:Long):String = value.toString().reversed().chunked(3).joinToString(",").reversed()
