@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GroupExpenseEntity::class, ExpenseShareEntity::class,
         ExpenseGroupEntity::class, GroupMemberEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class HamKharjDatabase : RoomDatabase() {
@@ -27,6 +27,12 @@ abstract class HamKharjDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE personal_debts ADD COLUMN dueDateEpochDay INTEGER")
+            }
+        }
+
         @Volatile private var INSTANCE: HamKharjDatabase? = null
 
         fun get(context: Context): HamKharjDatabase = INSTANCE ?: synchronized(this) {
@@ -34,7 +40,7 @@ abstract class HamKharjDatabase : RoomDatabase() {
                 context.applicationContext,
                 HamKharjDatabase::class.java,
                 "hamkharj.db"
-            ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
         }
     }
 }
