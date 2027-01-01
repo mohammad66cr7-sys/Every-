@@ -1012,7 +1012,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
        val memberId=member.optString("user_id")
        val net=onlineNetBalances[memberId] ?: 0L
        val label=when { net>0 -> "طلبکار";net<0 -> "بدهکار";else -> "تسویه" }
-       Text("عضو "+memberId.take(8)+" • "+label+" • "+kotlin.math.abs(net)+" تومان",color=Color.White,fontSize=11.sp)
+       Text((member.optString("display_name").ifBlank { "عضو "+memberId.take(8) })+" • "+label+" • "+kotlin.math.abs(net)+" تومان",color=Color.White,fontSize=11.sp)
       }
       Divider(color=Color.DarkGray)
       Text("ثبت هزینه آنلاین",color=Gold,fontWeight=FontWeight.SemiBold)
@@ -1058,7 +1058,9 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
       if(onlineExpenses.isEmpty()) Text("هنوز هزینه‌ای ثبت نشده است.",color=Muted,fontSize=12.sp)
       onlineExpenses.forEach { expense ->
        val status=expense.optString("status")
+       val payerName=onlineMembers.firstOrNull { it.optString("user_id")==expense.optString("paid_by") }?.optString("display_name").orEmpty()
        Text(expense.optString("title")+" — "+expense.optLong("total_amount")+" تومان",color=Color.White,fontWeight=FontWeight.SemiBold)
+       Text("پرداخت‌کننده: "+payerName.ifBlank { expense.optString("paid_by").take(8) },color=Muted,fontSize=10.sp)
        Text("وضعیت: "+when(status) { "APPROVED"->"تأییدشده";"REJECTED"->"ردشده";else->"در انتظار تأیید" },color=Muted,fontSize=11.sp)
        if(status=="PENDING" && expense.optString("created_by")!=userId) {
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
