@@ -15,6 +15,7 @@ data class PersonalDebtEntry(
  val note: String = "",
  val kind: PersonalEntryKind = PersonalEntryKind.DEBT,
  val createdAtEpochMillis: Long,
+ val dueDateEpochDay: Long? = null,
 ) {
  init {
   require(fromPersonId.isNotBlank() && toPersonId.isNotBlank())
