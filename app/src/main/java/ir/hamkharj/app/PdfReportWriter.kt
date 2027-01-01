@@ -34,6 +34,7 @@ object PdfReportWriter {
             canvas = page!!.canvas
             y = margin
             canvas!!.drawText("HAMKHARJ | هم‌خرج", pageWidth - margin, y + 18f, titlePaint.apply { textAlign = Paint.Align.RIGHT })
+            titlePaint.textAlign = Paint.Align.LEFT
             y += 42f
         }
 
