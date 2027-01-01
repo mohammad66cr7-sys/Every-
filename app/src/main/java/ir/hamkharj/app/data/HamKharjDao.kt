@@ -63,6 +63,9 @@ interface HamKharjDao {
     @Query("SELECT * FROM group_expenses ORDER BY createdAt DESC")
     fun observeExpenses(): Flow<List<GroupExpenseEntity>>
 
+    @Query("SELECT * FROM expense_shares")
+    fun observeAllShares(): Flow<List<ExpenseShareEntity>>
+
     @Transaction
     suspend fun createGroupSafely(group: ExpenseGroupEntity, people: List<PersonEntity>) {
         require(group.name.isNotBlank()) { "Group name is required" }
