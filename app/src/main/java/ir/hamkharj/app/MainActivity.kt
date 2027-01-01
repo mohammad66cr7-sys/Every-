@@ -74,7 +74,7 @@ private fun HamKharjApp() {
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note, dueDateEpochDay))
     }, onRepay = { debtor, creditor, amount, note ->
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
-    }, onUpdateEntry = { id, kind, amount, note -> repository.updatePersonalEntry(id, kind, amount, note) },
+    }, onUpdateEntry = { id, kind, amount, note, dueDateEpochDay -> repository.updatePersonalEntry(id, kind, amount, note, dueDateEpochDay) },
        onDeleteEntry = { id, kind -> repository.deletePersonalEntry(id, kind) }, modifier=Modifier.padding(pad))
    }
   }
@@ -449,7 +449,7 @@ private fun DebtScreen(
  ledger:List<PersonalDebtEntry>,
  onAddDebt:suspend (String,String,Long,String,Long?)->Unit,
  onRepay:suspend (String,String,Long,String)->Unit,
- onUpdateEntry:suspend (String,PersonalEntryKind,Long,String)->Unit,
+ onUpdateEntry:suspend (String,PersonalEntryKind,Long,String,Long?)->Unit,
  onDeleteEntry:suspend (String,PersonalEntryKind)->Unit,
  modifier:Modifier=Modifier
 ) {
@@ -519,9 +519,9 @@ private fun DebtScreen(
   onRepay(debtor,creditor,amount,note); payDialog=false
  }
  editing?.let { entry ->
-  PersonalEntryEditDialog(entry,onDismiss={editing=null}) { amount,note ->
+  PersonalEntryEditDialog(entry,onDismiss={editing=null}) { amount,note,dueDateEpochDay ->
    scope.launch {
-    try { onUpdateEntry(entry.id,entry.kind,amount,note); editing=null;error="" }
+    try { onUpdateEntry(entry.id,entry.kind,amount,note,dueDateEpochDay); editing=null;error="" }
     catch(e:Exception) { error=if(entry.kind==PersonalEntryKind.DEBT) "مبلغ بدهی نمی‌تواند کمتر از بازپرداخت‌های ثبت‌شده باشد." else "مبلغ بازپرداخت از مانده قابل پرداخت بیشتر است." }
    }
   }
@@ -542,10 +542,12 @@ private fun DebtScreen(
 private fun PersonalEntryEditDialog(
  entry:PersonalDebtEntry,
  onDismiss:()->Unit,
- onSave:suspend (Long,String)->Unit
+ onSave:suspend (Long,String,Long?)->Unit
 ) {
+ val context=androidx.compose.ui.platform.LocalContext.current
  var amount by remember(entry.id) { mutableStateOf(entry.amount.value.toString()) }
  var note by remember(entry.id) { mutableStateOf(entry.note) }
+ var dueDateEpochDay by remember(entry.id) { mutableStateOf(entry.dueDateEpochDay) }
  var error by remember { mutableStateOf("") }
  var saving by remember { mutableStateOf(false) }
  val scope=rememberCoroutineScope()
@@ -554,12 +556,21 @@ private fun PersonalEntryEditDialog(
   text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
    OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
    OutlinedTextField(note,{note=it},label={Text("توضیحات")},singleLine=true)
+   if(entry.kind==PersonalEntryKind.DEBT) {
+    OutlinedButton(onClick={
+     val today=LocalDate.now()
+     DatePickerDialog(context,{_,year,month,day -> dueDateEpochDay=LocalDate.of(year,month+1,day).toEpochDay()},today.year,today.monthValue-1,today.dayOfMonth).apply {
+      datePicker.minDate=today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+     }.show()
+    },modifier=Modifier.fillMaxWidth()) { Text(dueDateEpochDay?.let { "سررسید: "+persianDateOnly(it)+" · تغییر تاریخ" } ?: "انتخاب تاریخ سررسید (اختیاری)",color=Gold) }
+    if(dueDateEpochDay!=null) TextButton(onClick={dueDateEpochDay=null}) { Text("حذف تاریخ سررسید",color=Muted) }
+   }
    if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
   }},
   confirmButton={TextButton(enabled=!saving,onClick={
    val value=amount.toLongOrNull()
    if(value==null||value<=0L) error="مبلغ معتبر وارد کن."
-   else { saving=true;scope.launch { try { onSave(value,note.trim()) } catch(e:Exception) { error="ذخیره تغییرات انجام نشد." } finally { saving=false } } }
+   else { saving=true;scope.launch { try { onSave(value,note.trim(),if(entry.kind==PersonalEntryKind.DEBT) dueDateEpochDay else null) } catch(e:Exception) { error="ذخیره تغییرات انجام نشد." } finally { saving=false } } }
   }){Text(if(saving) "در حال ذخیره..." else "ذخیره تغییرات",color=Gold)}},
   dismissButton={TextButton(onClick=onDismiss){Text("انصراف",color=Muted)}}
  )
