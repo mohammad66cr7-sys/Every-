@@ -37,6 +37,30 @@ class FinanceEngineTest {
     }
 
     @Test
+    fun suggestedSettlementsMatchGroupNetBalances() {
+        val expense = GroupExpense(
+            "e1", "g1", "dinner", "a", Toman(1_200),
+            mapOf("a" to Toman(400), "b" to Toman(400), "c" to Toman(400)), 1
+        )
+        assertEquals(
+            listOf(Settlement("b", "a", Toman(400)), Settlement("c", "a", Toman(400))),
+            FinanceEngine.suggestedSettlements(listOf(expense))
+        )
+    }
+
+    @Test
+    fun groupBalancesIncludeMembersWithNoExpenseShareAsZero() {
+        val expense = GroupExpense(
+            "e1", "g1", "taxi", "a", Toman(600),
+            mapOf("a" to Toman(300), "b" to Toman(300)), 1
+        )
+        val net = FinanceEngine.groupNetBalances(listOf(expense))
+        assertEquals(300L, net["a"])
+        assertEquals(-300L, net["b"])
+        assertEquals(null, net["c"])
+    }
+
+    @Test
     fun groupExpenseNetsPayerAndShares() {
         val expense = GroupExpense(
             "e", "g", "taxi", "a", Toman(900),
