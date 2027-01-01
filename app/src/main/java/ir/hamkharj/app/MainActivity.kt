@@ -1033,8 +1033,9 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
       } else {
        Text("هزینه به‌طور مساوی بین اعضای آنلاین تقسیم می‌شود؛ باقیمانده تومان نیز بین اعضای اول پخش می‌شود.",color=Muted,fontSize=10.sp)
       }
-      val parsedCustomShares=onlineCustomSharesText.split(',', '،').mapNotNull { it.trim().takeIf(String::isNotEmpty)?.toLongOrNull() }
-      val customSharesValid=onlineShareMode!="CUSTOM" || (parsedCustomShares.size==onlineMembers.size && parsedCustomShares.all { it>=0L } && parsedCustomShares.sum()==(onlineExpenseAmount.toLongOrNull() ?: -1L))
+      val customShareTokens=onlineCustomSharesText.split(',', '،')
+      val parsedCustomShares=customShareTokens.mapNotNull { it.trim().toLongOrNull() }
+      val customSharesValid=onlineShareMode!="CUSTOM" || (customShareTokens.size==onlineMembers.size && customShareTokens.all { it.trim().toLongOrNull()!=null } && parsedCustomShares.size==onlineMembers.size && parsedCustomShares.all { it>=0L } && parsedCustomShares.sum()==(onlineExpenseAmount.toLongOrNull() ?: -1L))
       Button(enabled=!busy && onlineExpenseTitle.isNotBlank() && onlineExpenseAmount.toLongOrNull()?.let { it>0 }==true && onlineMembers.isNotEmpty() && customSharesValid,onClick={
        val total=onlineExpenseAmount.toLongOrNull() ?: 0L
        val shares=if(onlineShareMode=="CUSTOM") {
