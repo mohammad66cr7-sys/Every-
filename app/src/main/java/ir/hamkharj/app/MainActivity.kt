@@ -239,7 +239,7 @@ private fun GroupExpenseDialog(
     label = { Text("سهم هر عضو به ترتیب اعضای گروه") },
     placeholder = { Text("مثلاً ۱۰۰۰۰، ۲۰۰۰۰، ۳۰۰۰۰") }
    )
-   Text("نام اعضا به ترتیب: "+group.members.joinToString("، "){it.displayName} — مجموع سهم‌ها باید دقیقاً برابر مبلغ کل باشد.",color=Muted,fontSize=11.sp)
+   Text("نام اعضا به ترتیب: " + group.members.joinToString(separator = "، ", transform = { member -> member.displayName }) + " — مجموع سهم‌ها باید دقیقاً برابر مبلغ کل باشد.", color=Muted, fontSize=11.sp)
    if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
   }},
   confirmButton={TextButton(enabled=!saving,onClick={
