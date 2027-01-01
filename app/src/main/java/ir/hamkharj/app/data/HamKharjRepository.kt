@@ -119,6 +119,7 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         createdAt: Long,
         paymentType: String = "CASH"
     ) {
+        require(paymentType == "CASH" || paymentType == "NON_CASH") { "Invalid payment type" }
         require(total > 0L)
         require(memberIds.isNotEmpty()) { "At least one participant is required" }
         require(memberIds.distinct().size == memberIds.size) { "Participants must be unique" }
@@ -146,6 +147,7 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         createdAt: Long,
         paymentType: String = "CASH"
     ) {
+        require(paymentType == "CASH" || paymentType == "NON_CASH") { "Invalid payment type" }
         require(expenseId.isNotBlank() && total > 0L)
         require(memberIds.isNotEmpty() && memberIds.distinct().size == memberIds.size)
         require(shareAmounts.size == memberIds.size && shareAmounts.all { it >= 0L })
