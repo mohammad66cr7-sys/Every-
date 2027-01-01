@@ -1,0 +1,171 @@
+package ir.hamkharj.app.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class SupabaseConfig(val projectUrl: String, val publishableKey: String)
+data class SupabaseSession(val accessToken: String, val refreshToken: String, val userId: String)
+
+class SupabaseConfigStore(context: Context) {
+    private val prefs = context.getSharedPreferences("hamkharj_supabase", Context.MODE_PRIVATE)
+
+    fun load(): SupabaseConfig? {
+        val url = prefs.getString("project_url", null) ?: return null
+        val key = prefs.getString("publishable_key", null) ?: return null
+        return SupabaseConfig(url, key)
+    }
+
+    fun save(projectUrl: String, publishableKey: String) {
+        val cleanUrl = projectUrl.trim().removeSuffix("/")
+        require(cleanUrl.startsWith("https://") && cleanUrl.length < 300) { "Project URL must use HTTPS" }
+        require(publishableKey.trim().isNotEmpty() && publishableKey.length < 1000) { "Publishable key is required" }
+        prefs.edit().putString("project_url", cleanUrl)
+            .putString("publishable_key", publishableKey.trim()).apply()
+    }
+
+    fun clear() {
+        prefs.edit().remove("project_url").remove("publishable_key").apply()
+    }
+}
+
+class SupabaseSessionVault(context: Context) {
+    private val prefs = context.getSharedPreferences("hamkharj_secure_session", Context.MODE_PRIVATE)
+    private val alias = "hamkharj_supabase_session_key"
+
+    private fun secretKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    fun save(session: SupabaseSession) {
+        val json = JSONObject()
+            .put("access", session.accessToken)
+            .put("refresh", session.refreshToken)
+            .put("user", session.userId)
+            .toString().toByteArray(StandardCharsets.UTF_8)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(json)
+        val packed = cipher.iv + encrypted
+        prefs.edit().putString("encrypted", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+    }
+
+    fun load(): SupabaseSession? = runCatching {
+        val packed = Base64.decode(prefs.getString("encrypted", null), Base64.NO_WRAP)
+        require(packed.size > 12)
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        val json = JSONObject(String(cipher.doFinal(encrypted), StandardCharsets.UTF_8))
+        SupabaseSession(json.getString("access"), json.getString("refresh"), json.getString("user"))
+    }.getOrNull()
+
+    fun clear() {
+        prefs.edit().remove("encrypted").apply()
+    }
+}
+
+class SupabaseRestClient(context: Context) {
+    private val configStore = SupabaseConfigStore(context)
+    private val sessionVault = SupabaseSessionVault(context)
+
+    fun isConfigured(): Boolean = configStore.load() != null
+    fun currentSession(): SupabaseSession? = sessionVault.load()
+
+    suspend fun sendPhoneOtp(phone: String) = withContext(Dispatchers.IO) {
+        require(phone.trim().matches(Regex("^\\+[1-9][0-9]{7,14}$"))) {
+            "شماره را با کد کشور وارد کن؛ مانند +989121234567"
+        }
+        request("/auth/v1/otp", "POST", JSONObject()
+            .put("phone", phone.trim())
+            .put("create_user", true))
+    }
+
+    suspend fun verifyPhoneOtp(phone: String, token: String): SupabaseSession = withContext(Dispatchers.IO) {
+        require(token.trim().length in 4..10) { "کد تأیید معتبر نیست." }
+        val response = request("/auth/v1/verify", "POST", JSONObject()
+            .put("phone", phone.trim())
+            .put("token", token.trim())
+            .put("type", "sms"))
+        val user = response.optJSONObject("user") ?: throw IllegalStateException("پاسخ ورود ناقص است.")
+        val session = SupabaseSession(
+            response.getString("access_token"),
+            response.getString("refresh_token"),
+            user.getString("id")
+        )
+        sessionVault.save(session)
+        session
+    }
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        val session = sessionVault.load()
+        if (session != null) {
+            runCatching { request("/auth/v1/logout", "POST", JSONObject(), session.accessToken) }
+        }
+        sessionVault.clear()
+    }
+
+    suspend fun rpc(function: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        require(function.matches(Regex("^[a-z_]{2,64}$"))) { "Invalid RPC name" }
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        request("/rest/v1/rpc/$function", "POST", arguments, session.accessToken)
+    }
+
+    private fun request(path: String, method: String, body: JSONObject, bearer: String? = null): JSONObject {
+        val config = configStore.load() ?: throw IllegalStateException("تنظیمات سرور ذخیره نشده است.")
+        val connection = (URL(config.projectUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("apikey", config.publishableKey)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer " + (bearer ?: config.publishableKey))
+        }
+        try {
+            connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val message = runCatching {
+                    val json = JSONObject(response)
+                    json.optString("msg").ifBlank { json.optString("message") }
+                        .ifBlank { json.optString("error_description") }
+                        .ifBlank { json.optString("error") }
+                }.getOrDefault("")
+                throw IllegalStateException(message.ifBlank { "خطای ارتباط با سرور ($status)" })
+            }
+            return if (response.isBlank()) JSONObject() else runCatching { JSONObject(response) }.getOrElse {
+                JSONObject().put("value", response)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
