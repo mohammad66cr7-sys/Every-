@@ -81,6 +81,7 @@ private fun HamKharjApp() {
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
     }, onUpdateEntry = { id, kind, amount, note, dueDateEpochDay -> repository.updatePersonalEntry(id, kind, amount, note, dueDateEpochDay) },
        onDeleteEntry = { id, kind -> repository.deletePersonalEntry(id, kind) }, modifier=Modifier.padding(pad))
+    else -> SyncScreen(supabaseClient, Modifier.padding(pad))
    }
   }
  }
