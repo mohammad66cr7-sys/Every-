@@ -153,6 +153,67 @@ interface HamKharjDao {
     @Query("SELECT personId FROM group_members WHERE groupId = :groupId")
     suspend fun observeGroupMembersSnapshot(groupId: String): List<String>
 
+    @Update
+    suspend fun updateDebt(debt: PersonalDebtEntity)
+
+    @Update
+    suspend fun updatePayment(payment: DebtPaymentEntity)
+
+    @Query("DELETE FROM debt_payments WHERE debtId = :debtId")
+    suspend fun deletePaymentsForDebt(debtId: String)
+
+    @Query("DELETE FROM personal_debts WHERE id = :debtId")
+    suspend fun deleteDebt(debtId: String)
+
+    @Query("SELECT COALESCE(SUM(amount), 0) FROM debt_payments WHERE debtId = :debtId AND id != :paymentId")
+    suspend fun paidAmountExcluding(debtId: String, paymentId: String): Long
+
+    @Transaction
+    suspend fun deletePersonalDebtSafely(debtId: String) {
+        require(findDebt(debtId) != null) { "Debt not found" }
+        deletePaymentsForDebt(debtId)
+        deleteDebt(debtId)
+    }
+
+    @Transaction
+    suspend fun updatePersonalDebtSafely(updated: PersonalDebtEntity) {
+        require(updated.originalAmount > 0L) { "Debt amount must be positive" }
+        require(updated.debtorId.isNotBlank() && updated.creditorId.isNotBlank())
+        require(updated.debtorId != updated.creditorId) { "Debtor and creditor must differ" }
+        val existing = findDebt(updated.id) ?: throw IllegalArgumentException("Debt not found")
+        require(existing.debtorId == updated.debtorId && existing.creditorId == updated.creditorId) {
+            "Debt parties cannot be changed"
+        }
+        require(updated.originalAmount >= paidAmount(updated.id)) {
+            "Debt amount cannot be less than repayments"
+        }
+        updateDebt(updated)
+    }
+
+    @Transaction
+    suspend fun updatePaymentSafely(updated: DebtPaymentEntity) {
+        require(updated.amount > 0L) { "Payment must be positive" }
+        val debt = findDebt(updated.debtId) ?: throw IllegalArgumentException("Debt not found")
+        require(updated.payerId == debt.debtorId) { "Only the debtor can make this repayment" }
+        val alreadyPaid = paidAmountExcluding(updated.debtId, updated.id)
+        require(updated.amount <= debt.originalAmount - alreadyPaid) {
+            "Payment exceeds outstanding debt"
+        }
+        updatePayment(updated)
+    }
+
+    @Transaction
+    suspend fun deletePaymentSafely(paymentId: String) {
+        val payment = findPayment(paymentId) ?: throw IllegalArgumentException("Payment not found")
+        deletePaymentById(paymentId)
+    }
+
+    @Query("SELECT * FROM debt_payments WHERE id = :paymentId LIMIT 1")
+    suspend fun findPayment(paymentId: String): DebtPaymentEntity?
+
+    @Query("DELETE FROM debt_payments WHERE id = :paymentId")
+    suspend fun deletePaymentById(paymentId: String)
+
     /** The debt and its validation are committed atomically. */
     @Transaction
     suspend fun addDebtSafely(debt: PersonalDebtEntity) {
