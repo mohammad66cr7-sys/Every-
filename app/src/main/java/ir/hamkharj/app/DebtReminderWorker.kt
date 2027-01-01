@@ -1,5 +1,7 @@
 package ir.hamkharj.app
 
+import ir.hamkharj.app.data.HamKharjDatabase
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
