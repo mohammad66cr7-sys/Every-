@@ -22,6 +22,86 @@ interface HamKharjDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertGroup(group: ExpenseGroupEntity)
 
+    @Update
+    suspend fun updateGroup(group: ExpenseGroupEntity)
+
+    @Query("SELECT * FROM expense_groups WHERE id = :groupId LIMIT 1")
+    suspend fun findGroup(groupId: String): ExpenseGroupEntity?
+
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId AND personId = :personId LIMIT 1")
+    suspend fun findGroupMember(groupId: String, personId: String): GroupMemberEntity?
+
+    @Query("SELECT COUNT(*) FROM group_members WHERE groupId = :groupId")
+    suspend fun countGroupMembers(groupId: String): Int
+
+    @Query("SELECT COUNT(*) FROM group_expenses WHERE groupId = :groupId")
+    suspend fun countGroupExpenses(groupId: String): Int
+
+    @Query("SELECT COUNT(*) FROM group_expenses WHERE groupId = :groupId AND paidByPersonId = :personId")
+    suspend fun countExpensesPaidByMember(groupId: String, personId: String): Int
+
+    @Query("""
+        SELECT COUNT(*) FROM expense_shares s
+        INNER JOIN group_expenses e ON e.id = s.expenseId
+        WHERE e.groupId = :groupId AND s.personId = :personId
+    """)
+    suspend fun countMemberShares(groupId: String, personId: String): Int
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId AND personId = :personId")
+    suspend fun deleteGroupMember(groupId: String, personId: String)
+
+    @Query("DELETE FROM expense_shares WHERE expenseId IN (SELECT id FROM group_expenses WHERE groupId = :groupId)")
+    suspend fun deleteSharesForGroup(groupId: String)
+
+    @Query("DELETE FROM group_expenses WHERE groupId = :groupId")
+    suspend fun deleteExpensesForGroup(groupId: String)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId")
+    suspend fun deleteMembersForGroup(groupId: String)
+
+    @Query("DELETE FROM expense_groups WHERE id = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    @Transaction
+    suspend fun renameGroupSafely(groupId: String, newName: String) {
+        require(newName.isNotBlank()) { "Group name is required" }
+        val group = findGroup(groupId) ?: throw IllegalArgumentException("Group not found")
+        updateGroup(group.copy(name = newName.trim()))
+    }
+
+    @Transaction
+    suspend fun addGroupMemberSafely(groupId: String, person: PersonEntity) {
+        require(person.displayName.isNotBlank()) { "Member name is required" }
+        require(findGroup(groupId) != null) { "Group not found" }
+        val existingNames = observeGroupMembersSnapshot(groupId)
+            .mapNotNull { findPerson(it)?.displayName?.trim()?.lowercase() }
+        require(existingNames.none { it == person.displayName.trim().lowercase() }) {
+            "Member already exists"
+        }
+        savePerson(person)
+        insertGroupMembers(listOf(GroupMemberEntity(groupId, person.id)))
+    }
+
+    @Transaction
+    suspend fun removeGroupMemberSafely(groupId: String, personId: String) {
+        require(findGroupMember(groupId, personId) != null) { "Member not found" }
+        require(countGroupMembers(groupId) > 2) { "A group must have at least two members" }
+        require(countExpensesPaidByMember(groupId, personId) == 0 &&
+            countMemberShares(groupId, personId) == 0) {
+            "Member has expense history and cannot be removed"
+        }
+        deleteGroupMember(groupId, personId)
+    }
+
+    @Transaction
+    suspend fun deleteGroupSafely(groupId: String) {
+        require(findGroup(groupId) != null) { "Group not found" }
+        deleteSharesForGroup(groupId)
+        deleteExpensesForGroup(groupId)
+        deleteMembersForGroup(groupId)
+        deleteGroup(groupId)
+    }
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertGroupMembers(members: List<GroupMemberEntity>)
 
