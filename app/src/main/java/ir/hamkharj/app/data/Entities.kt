@@ -1,5 +1,6 @@
 package ir.hamkharj.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -35,8 +36,8 @@ data class GroupExpenseEntity(
     val totalAmount: Long,
     val paidByPersonId: String,
     val createdAt: Long,
-    val paymentType: String = "CASH",
-    val status: String = "APPROVED",
+    @ColumnInfo(defaultValue = "'CASH'") val paymentType: String = "CASH",
+    @ColumnInfo(defaultValue = "'APPROVED'") val status: String = "APPROVED",
     val submittedByPersonId: String? = null,
     val reviewedByPersonId: String? = null
 )
