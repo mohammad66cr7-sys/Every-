@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GroupExpenseEntity::class, ExpenseShareEntity::class,
         ExpenseGroupEntity::class, GroupMemberEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class HamKharjDatabase : RoomDatabase() {
@@ -33,6 +33,15 @@ abstract class HamKharjDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE group_expenses ADD COLUMN paymentType TEXT NOT NULL DEFAULT 'CASH'")
+                db.execSQL("ALTER TABLE group_expenses ADD COLUMN status TEXT NOT NULL DEFAULT 'APPROVED'")
+                db.execSQL("ALTER TABLE group_expenses ADD COLUMN submittedByPersonId TEXT")
+                db.execSQL("ALTER TABLE group_expenses ADD COLUMN reviewedByPersonId TEXT")
+            }
+        }
+
         @Volatile private var INSTANCE: HamKharjDatabase? = null
 
         fun get(context: Context): HamKharjDatabase = INSTANCE ?: synchronized(this) {
@@ -40,7 +49,7 @@ abstract class HamKharjDatabase : RoomDatabase() {
                 context.applicationContext,
                 HamKharjDatabase::class.java,
                 "hamkharj.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
         }
     }
 }
