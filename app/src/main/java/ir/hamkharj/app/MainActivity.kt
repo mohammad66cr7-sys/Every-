@@ -228,7 +228,17 @@ private fun GroupExpenseDialog(
    OutlinedTextField(title,{title=it;error=""},label={Text("عنوان هزینه")},singleLine=true)
    OutlinedTextField(payerName,{payerName=it;error=""},label={Text("چه کسی پرداخت کرد؟")},singleLine=true)
    OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ کل به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
-   OutlinedTextField(shareText,{shareText=it.filter { ch -> ch.isDigit() || ch == ',' || ch == '،' || ch.isWhitespace() };error=""},label={Text("سهم هر عضو به ترتیب اعضای گروه")},placeholder={Text("مثلاً ۱۰۰۰۰، ۲۰۰۰۰، ۳۰۰۰۰")})
+   OutlinedTextField(
+    value = shareText,
+    onValueChange = { newText ->
+     shareText = newText.filter { character ->
+      character.isDigit() || character == ',' || character == '،' || character.isWhitespace()
+     }
+     error = ""
+    },
+    label = { Text("سهم هر عضو به ترتیب اعضای گروه") },
+    placeholder = { Text("مثلاً ۱۰۰۰۰، ۲۰۰۰۰، ۳۰۰۰۰") }
+   )
    Text("نام اعضا به ترتیب: "+group.members.joinToString("، "){it.displayName} — مجموع سهم‌ها باید دقیقاً برابر مبلغ کل باشد.",color=Muted,fontSize=11.sp)
    if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
   }},
