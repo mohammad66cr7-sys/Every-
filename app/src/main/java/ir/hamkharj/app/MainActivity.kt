@@ -179,7 +179,6 @@ private fun GroupScreen(
    }
   }
  }
- }
  if(error.isNotBlank()) AlertDialog(onDismissRequest={error=""}, title={Text("خطا",color=Gold)}, text={Text(error,color=Color.White)}, confirmButton={TextButton(onClick={error=""}){Text("باشه",color=Gold)}}, containerColor=Panel)
 }
 
