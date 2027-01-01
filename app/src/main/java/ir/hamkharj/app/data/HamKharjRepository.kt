@@ -57,7 +57,7 @@ class HamKharjRepository(private val dao: HamKharjDao) {
             groups.map { group ->
                 val memberIds = memberships.filter { it.groupId == group.id }.map { it.personId }
                 val groupExpenses = expenses.filter { it.groupId == group.id }
-                val domainExpenses = groupExpenses.map { expense ->
+                val domainExpenses = groupExpenses.filter { it.status == "APPROVED" }.map { expense ->
                     GroupExpense(
                         id = expense.id,
                         groupId = expense.groupId,
@@ -116,7 +116,8 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         total: Long,
         memberIds: List<String>,
         shareAmounts: List<Long>,
-        createdAt: Long
+        createdAt: Long,
+        paymentType: String = "CASH"
     ) {
         require(total > 0L)
         require(memberIds.isNotEmpty()) { "At least one participant is required" }
@@ -129,7 +130,7 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         }
         val expenseId = UUID.randomUUID().toString()
         dao.addGroupExpenseSafely(
-            GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt),
+            GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt, paymentType, "PENDING", payerId, null),
             shares.map { it.copy(expenseId = expenseId) }
         )
     }
@@ -151,10 +152,22 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         val shares = memberIds.mapIndexed { index, personId ->
             ExpenseShareEntity(UUID.randomUUID().toString(), expenseId, personId, shareAmounts[index])
         }
+        val existing = dao.findGroupExpense(expenseId)
+            ?: throw IllegalArgumentException("Expense not found")
+        require(existing.status == "PENDING") { "Only pending expenses can be edited" }
         dao.updateGroupExpenseSafely(
-            GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt),
+            existing.copy(
+                title = title.trim(),
+                totalAmount = total,
+                paidByPersonId = payerId,
+                createdAt = createdAt
+            ),
             shares
         )
+    }
+
+    suspend fun reviewGroupExpense(expenseId: String, approved: Boolean, reviewerId: String? = null) {
+        dao.reviewGroupExpenseSafely(expenseId, if (approved) "APPROVED" else "REJECTED", reviewerId)
     }
 
     suspend fun deleteGroupExpense(expenseId: String) {
