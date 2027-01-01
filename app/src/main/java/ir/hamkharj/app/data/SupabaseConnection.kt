@@ -170,7 +170,7 @@ class SupabaseRestClient(context: Context) {
     suspend fun loadOnlineGroupMembers(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val gid = URLEncoder.encode(groupId, "UTF-8")
-        val result = request("/rest/v1/group_members?select=user_id,role,profiles(display_name)&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject(), session.accessToken)
+        val result = request("/rest/v1/group_members?select=user_id,role,joined_at&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject(), session.accessToken)
         val array = result.optJSONArray("array") ?: JSONArray()
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
