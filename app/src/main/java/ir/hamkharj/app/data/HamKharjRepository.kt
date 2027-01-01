@@ -143,7 +143,8 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         total: Long,
         memberIds: List<String>,
         shareAmounts: List<Long>,
-        createdAt: Long
+        createdAt: Long,
+        paymentType: String = "CASH"
     ) {
         require(expenseId.isNotBlank() && total > 0L)
         require(memberIds.isNotEmpty() && memberIds.distinct().size == memberIds.size)
@@ -160,7 +161,8 @@ class HamKharjRepository(private val dao: HamKharjDao) {
                 title = title.trim(),
                 totalAmount = total,
                 paidByPersonId = payerId,
-                createdAt = createdAt
+                createdAt = createdAt,
+                paymentType = paymentType
             ),
             shares
         )
