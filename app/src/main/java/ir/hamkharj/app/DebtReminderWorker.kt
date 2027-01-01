@@ -15,6 +15,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
 
 class DebtReminderWorker(
     context: Context,
@@ -26,6 +27,9 @@ class DebtReminderWorker(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return Result.success()
 
+        val dueDebts = HamKharjDatabase.get(context).dao().findOpenDebtsDueOnOrBefore(LocalDate.now().toEpochDay())
+        if (dueDebts.isEmpty()) return Result.success()
+
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -34,8 +38,8 @@ class DebtReminderWorker(
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("یادآوری هم‌خرج")
-            .setContentText("حساب‌های بازت را بررسی کن و در صورت پرداخت، بازپرداخت را ثبت کن.")
+            .setContentTitle("یادآوری سررسید هم‌خرج")
+            .setContentText("${dueDebts.size} بدهی سررسیدشده یا عقب‌افتاده داری؛ حساب‌ها را بررسی کن.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .build()
