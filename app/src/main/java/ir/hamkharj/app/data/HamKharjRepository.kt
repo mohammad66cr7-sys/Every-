@@ -5,6 +5,7 @@ import ir.hamkharj.app.domain.PersonalEntryKind
 import ir.hamkharj.app.domain.Toman
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import java.util.UUID
 
 /**
  * Local persistence boundary for the personal debt ledger.
@@ -46,6 +47,49 @@ class HamKharjRepository(private val dao: HamKharjDao) {
                 }
             }.sortedBy { it.createdAtEpochMillis }
         }
+
+    fun observeGroups(): Flow<List<GroupSummary>> =
+        combine(dao.observeGroups(), dao.observeGroupMembers(), dao.observePeople(), dao.observeExpenses()) {
+                groups, memberships, people, expenses ->
+            groups.map { group ->
+                val memberIds = memberships.filter { it.groupId == group.id }.map { it.personId }
+                GroupSummary(
+                    group = group,
+                    members = people.filter { it.id in memberIds },
+                    expenses = expenses.filter { it.groupId == group.id }
+                )
+            }
+        }
+
+    suspend fun createGroup(name: String, memberNames: List<String>, createdAt: Long) {
+        val cleanNames = memberNames.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val people = cleanNames.map { PersonEntity(UUID.randomUUID().toString(), it) }
+        dao.createGroupSafely(
+            ExpenseGroupEntity(UUID.randomUUID().toString(), name.trim(), createdAt),
+            people
+        )
+    }
+
+    suspend fun addGroupExpense(
+        groupId: String,
+        title: String,
+        payerId: String,
+        total: Long,
+        memberIds: List<String>,
+        createdAt: Long
+    ) {
+        require(total > 0L)
+        val base = total / memberIds.size
+        val remainder = total % memberIds.size
+        val shares = memberIds.mapIndexed { index, personId ->
+            ExpenseShareEntity(UUID.randomUUID().toString(), "pending", personId, base + if (index < remainder) 1 else 0)
+        }
+        val expenseId = UUID.randomUUID().toString()
+        dao.addGroupExpenseSafely(
+            GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt),
+            shares.map { it.copy(expenseId = expenseId) }
+        )
+    }
 
     suspend fun addDebt(debt: PersonalDebtEntity) {
         dao.addDebtSafely(debt)
