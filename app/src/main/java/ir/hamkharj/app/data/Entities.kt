@@ -43,3 +43,16 @@ data class ExpenseShareEntity(
     val personId: String,
     val shareAmount: Long
 )
+
+@Entity(tableName = "expense_groups")
+data class ExpenseGroupEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long
+)
+
+@Entity(primaryKeys = ["groupId", "personId"], tableName = "group_members")
+data class GroupMemberEntity(
+    val groupId: String,
+    val personId: String
+)
