@@ -1,6 +1,7 @@
 package ir.hamkharj.app
 
 import android.os.Bundle
+import android.app.DatePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +37,8 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Date
 import java.util.Calendar
+import java.time.LocalDate
+import java.time.ZoneId
 
 private val Ink = Color(0xFF090909)
 private val Panel = Color(0xFF171717)
@@ -67,8 +70,8 @@ private fun HamKharjApp() {
    when(tab) {
     0 -> HomeScreen(ledger, groups, Modifier.padding(pad))
     1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
-    else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
-     repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
+    else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note, dueDateEpochDay ->
+     repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note, dueDateEpochDay))
     }, onRepay = { debtor, creditor, amount, note ->
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
     }, onUpdateEntry = { id, kind, amount, note -> repository.updatePersonalEntry(id, kind, amount, note) },
@@ -444,7 +447,7 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
 @Composable
 private fun DebtScreen(
  ledger:List<PersonalDebtEntry>,
- onAddDebt:suspend (String,String,Long,String)->Unit,
+ onAddDebt:suspend (String,String,Long,String,Long?)->Unit,
  onRepay:suspend (String,String,Long,String)->Unit,
  onUpdateEntry:suspend (String,PersonalEntryKind,Long,String)->Unit,
  onDeleteEntry:suspend (String,PersonalEntryKind)->Unit,
@@ -481,6 +484,7 @@ private fun DebtScreen(
      Text(entry.fromPersonId+" ← "+entry.toPersonId,color=Color.White,fontWeight=FontWeight.SemiBold)
      Text((if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید: " else "بازپرداخت: ")+money(entry.amount.value)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
      Text(persianDateTime(entry.createdAtEpochMillis),color=Muted,fontSize=10.sp)
+     if(entry.kind==PersonalEntryKind.DEBT && entry.dueDateEpochDay!=null) Text("سررسید: "+persianDateOnly(entry.dueDateEpochDay),color=Gold,fontSize=11.sp)
      if(entry.note.isNotBlank()) Text(entry.note,color=Muted,fontSize=12.sp)
      TextButton(onClick={viewing=entry}, contentPadding=PaddingValues(0.dp)) { Text("مشاهده جزئیات",color=Gold,fontSize=11.sp) }
      Row(horizontalArrangement=Arrangement.End,modifier=Modifier.fillMaxWidth()) {
@@ -501,16 +505,17 @@ private fun DebtScreen(
     Text("بدهکار: "+entry.fromPersonId,color=Color.White)
     Text("طلبکار: "+entry.toPersonId,color=Color.White)
     Text("مبلغ: "+money(entry.amount.value)+" تومان",color=Color.White,fontWeight=FontWeight.Bold)
-    Text("تاریخ و ساعت: "+persianDateTime(entry.createdAtEpochMillis),color=Muted)
+    Text("تاریخ ثبت: "+persianDateTime(entry.createdAtEpochMillis),color=Muted)
+    if(entry.kind==PersonalEntryKind.DEBT) Text("تاریخ سررسید: "+(entry.dueDateEpochDay?.let(::persianDateOnly) ?: "تعیین نشده"),color=Gold)
     if(entry.note.isNotBlank()) Text("توضیحات: "+entry.note,color=Muted)
    }},
    confirmButton={TextButton(onClick={viewing=null}){Text("بستن",color=Gold)}}
   )
  }
- if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note ->
-  onAddDebt(debtor,creditor,amount,note); debtDialog=false
+ if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note,dueDateEpochDay ->
+  onAddDebt(debtor,creditor,amount,note,dueDateEpochDay); debtDialog=false
  }
- if(payDialog) TransactionDialog("ثبت بازپرداخت","ثبت پرداخت",{payDialog=false},true) { debtor,creditor,amount,note ->
+ if(payDialog) TransactionDialog("ثبت بازپرداخت","ثبت پرداخت",{payDialog=false},true) { debtor,creditor,amount,note,_ ->
   onRepay(debtor,creditor,amount,note); payDialog=false
  }
  editing?.let { entry ->
@@ -561,11 +566,13 @@ private fun PersonalEntryEditDialog(
 }
 
 @Composable
-private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, repayment:Boolean=false, save:suspend (String,String,Long,String)->Unit) {
+private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, repayment:Boolean=false, save:suspend (String,String,Long,String,Long?)->Unit) {
+ val context = androidx.compose.ui.platform.LocalContext.current
  var debtor by remember { mutableStateOf("") }
  var creditor by remember { mutableStateOf("") }
  var amount by remember { mutableStateOf("") }
  var note by remember { mutableStateOf("") }
+ var dueDateEpochDay by remember { mutableStateOf<Long?>(null) }
  var error by remember { mutableStateOf("") }
  var saving by remember { mutableStateOf(false) }
  val scope = rememberCoroutineScope()
@@ -577,6 +584,15 @@ private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, rep
     OutlinedTextField(creditor,{creditor=it;error=""},label={Text("نام طلبکار")},singleLine=true)
     OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
     OutlinedTextField(note,{note=it},label={Text("توضیحات (اختیاری)")},singleLine=true)
+    if(!repayment) {
+     OutlinedButton(onClick={
+      val today=LocalDate.now()
+      DatePickerDialog(context,{_,year,month,day -> dueDateEpochDay=LocalDate.of(year,month+1,day).toEpochDay()},today.year,today.monthValue-1,today.dayOfMonth).apply {
+       datePicker.minDate=today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+      }.show()
+     },modifier=Modifier.fillMaxWidth()) { Text(dueDateEpochDay?.let { "سررسید: "+persianDateOnly(it)+" · تغییر تاریخ" } ?: "انتخاب تاریخ سررسید (اختیاری)",color=Gold) }
+     if(dueDateEpochDay!=null) TextButton(onClick={dueDateEpochDay=null}) { Text("حذف تاریخ سررسید",color=Muted) }
+    }
     if(repayment) Text("بازپرداخت فقط تا سقف بدهی باز مجاز است.",color=Muted,fontSize=11.sp)
     if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
    }
@@ -591,7 +607,7 @@ private fun TransactionDialog(title:String, action:String, dismiss:()->Unit, rep
       saving=true
       scope.launch {
        try {
-        save(debtor.trim(),creditor.trim(),value,note.trim())
+        save(debtor.trim(),creditor.trim(),value,note.trim(),if(repayment) null else dueDateEpochDay)
        } catch(e:Exception) {
         error=when {
          e.message?.contains("exceeds",true)==true -> "مبلغ بازپرداخت از بدهی باقی‌مانده بیشتر است."
@@ -648,6 +664,11 @@ private fun persianDateTime(timestamp: Long): String {
  val hour = calendar.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
  val minute = calendar.get(Calendar.MINUTE).toString().padStart(2, '0')
  return "%04d/%02d/%02d - %s:%s".format(jy, jm, jd, hour, minute)
+}
+
+private fun persianDateOnly(epochDay:Long):String {
+ val millis=LocalDate.ofEpochDay(epochDay).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+ return persianDateTime(millis).substringBefore(" - ")
 }
 
 private fun money(value:Long):String = value.toString().reversed().chunked(3).joinToString(",").reversed()
