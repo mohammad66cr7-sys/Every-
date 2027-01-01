@@ -167,6 +167,66 @@ class SupabaseRestClient(context: Context) {
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
 
+    suspend fun loadOnlineGroupMembers(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val gid = URLEncoder.encode(groupId, "UTF-8")
+        val result = request("/rest/v1/group_members?select=user_id,role,profiles(display_name)&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject(), session.accessToken)
+        val array = result.optJSONArray("array") ?: JSONArray()
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
+    suspend fun createOnlineExpense(
+        groupId: String, title: String, total: Long, paidBy: String, paymentType: String,
+        shares: List<Pair<String, Long>>
+    ): String {
+        require(total > 0 && shares.isNotEmpty()) { "مبلغ و سهم‌ها باید معتبر باشند." }
+        require(shares.map { it.first }.distinct().size == shares.size) { "عضو تکراری در سهم‌ها وجود دارد." }
+        require(shares.all { it.second >= 0 } && shares.sumOf { it.second } == total) { "مجموع سهم‌ها باید برابر مبلغ هزینه باشد." }
+        val jsonShares = JSONArray()
+        shares.forEach { (userId, amount) ->
+            jsonShares.put(JSONObject().put("user_id", userId).put("share_amount", amount))
+        }
+        val result = rpc("create_group_expense", JSONObject()
+            .put("p_group_id", groupId).put("p_title", title.trim()).put("p_total_amount", total)
+            .put("p_paid_by", paidBy).put("p_payment_type", paymentType).put("p_shares", jsonShares))
+        return result.optString("value").ifBlank { throw IllegalStateException("هزینه در سرور ثبت نشد.") }
+            .removeSurrounding("\"")
+    }
+
+    suspend fun reviewOnlineExpense(expenseId: String, approved: Boolean) {
+        rpc("review_group_expense", JSONObject().put("p_expense_id", expenseId).put("p_approved", approved))
+    }
+
+    suspend fun loadOnlineExpenses(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val gid = URLEncoder.encode(groupId, "UTF-8")
+        val result = request("/rest/v1/group_expenses?select=*,expense_shares(user_id,share_amount)&group_id=eq.$gid&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val array = result.optJSONArray("array") ?: JSONArray()
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
+    suspend fun createOnlineDebt(debtorId: String, creditorId: String, amount: Long, note: String, dueDate: String? = null): String {
+        require(amount > 0 && debtorId != creditorId) { "اطلاعات بدهی معتبر نیست." }
+        val args = JSONObject().put("p_debtor_id", debtorId).put("p_creditor_id", creditorId)
+            .put("p_amount", amount).put("p_note", note)
+            .put("p_due_date", dueDate?.let { org.json.JSONObject.wrap(it) } ?: JSONObject.NULL)
+        val result = rpc("create_personal_debt", args)
+        return result.optString("value").ifBlank { throw IllegalStateException("بدهی ثبت نشد.") }.removeSurrounding("\"")
+    }
+
+    suspend fun repayOnlineDebt(debtId: String, amount: Long, note: String = "") {
+        require(amount > 0) { "مبلغ بازپرداخت باید بیشتر از صفر باشد." }
+        rpc("record_personal_repayment", JSONObject().put("p_debt_id", debtId).put("p_amount", amount).put("p_note", note))
+    }
+
+    suspend fun loadOnlinePersonalDebts(): List<JSONObject> = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val uid = URLEncoder.encode(session.userId, "UTF-8")
+        val result = request("/rest/v1/personal_debts?select=*,personal_debt_payments(*)&or=(debtor_id.eq.$uid,creditor_id.eq.$uid)&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val array = result.optJSONArray("array") ?: JSONArray()
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
     private fun request(path: String, method: String, body: JSONObject, bearer: String? = null): JSONObject {
         val config = configStore.load() ?: throw IllegalStateException("تنظیمات سرور ذخیره نشده است.")
         val connection = (URL(config.projectUrl + path).openConnection() as HttpURLConnection).apply {
