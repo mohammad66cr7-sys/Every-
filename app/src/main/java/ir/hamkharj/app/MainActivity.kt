@@ -3,6 +3,9 @@ package ir.hamkharj.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -286,6 +289,46 @@ private fun GroupExpenseDialog(
 
 @Composable
 private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>, modifier:Modifier=Modifier) {
+ val context = androidx.compose.ui.platform.LocalContext.current
+ val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+  if (uri != null) {
+   val balancesForPdf = FinanceEngine.personalBalances(ledger)
+   val lines = buildList {
+    add("گزارش مالی هم‌خرج")
+    add("تاریخ تهیه: " + persianDateTime(System.currentTimeMillis()))
+    add("")
+    add("خلاصه بدهی و طلب شخصی")
+    add("کل بدهی‌های ثبت‌شده: " + money(ledger.filter { it.kind == PersonalEntryKind.DEBT }.sumOf { it.amount.value }) + " تومان")
+    add("کل بازپرداخت‌ها: " + money(ledger.filter { it.kind == PersonalEntryKind.REPAYMENT }.sumOf { it.amount.value }) + " تومان")
+    add("مانده‌های باز پس از خالص‌سازی: " + balancesForPdf.size + " حساب")
+    balancesForPdf.forEach { (pair, amount) -> add(pair.first + " به " + pair.second + ": " + money(amount) + " تومان") }
+    add("")
+    add("هزینه‌های گروهی")
+    add("تعداد گروه‌ها: " + groups.size)
+    add("مجموع هزینه‌ها: " + money(groups.sumOf { group -> group.expenses.sumOf { it.totalAmount } }) + " تومان")
+    groups.forEach { group ->
+     add("")
+     add("گروه: " + group.group.name)
+     add("جمع هزینه‌ها: " + money(group.expenses.sumOf { it.totalAmount }) + " تومان")
+     group.expenses.forEach { expense -> add(expense.title + " | " + money(expense.totalAmount) + " تومان | " + persianDateTime(expense.createdAt)) }
+    }
+    add("")
+    add("تاریخچه بدهی‌ها و بازپرداخت‌ها")
+    ledger.sortedBy { it.createdAtEpochMillis }.forEach { entry ->
+     add((if (entry.kind == PersonalEntryKind.DEBT) "بدهی" else "بازپرداخت") + ": " + entry.fromPersonId + " ← " + entry.toPersonId + " | " + money(entry.amount.value) + " تومان | " + persianDateTime(entry.createdAtEpochMillis))
+     if (entry.note.isNotBlank()) add("توضیحات: " + entry.note)
+    }
+    add("")
+    add("این گزارش بر اساس اطلاعات ذخیره‌شده روی همین دستگاه تهیه شده است.")
+   }
+   try {
+    PdfReportWriter.write(context, uri, lines)
+    Toast.makeText(context, "گزارش PDF ذخیره شد.", Toast.LENGTH_LONG).show()
+   } catch (e: Exception) {
+    Toast.makeText(context, "ساخت PDF ناموفق بود.", Toast.LENGTH_LONG).show()
+   }
+  }
+ }
  val personalBalances = FinanceEngine.personalBalances(ledger)
  val outstanding = personalBalances.values.sum()
  val debtCreated = ledger.filter { it.kind == PersonalEntryKind.DEBT }.sumOf { it.amount.value }
@@ -299,6 +342,9 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
    Text("HAMKHARJ",color=Gold,fontSize=13.sp,letterSpacing=3.sp,fontWeight=FontWeight.Bold)
    Text("هم‌خرج",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
    Text("گزارش خلاصه حساب‌وکتاب",color=Muted)
+  }
+  item {
+   Button(onClick={ pdfLauncher.launch("HamKharj-Report.pdf") }, modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("دریافت گزارش PDF") }
   }
   item {
    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) {
