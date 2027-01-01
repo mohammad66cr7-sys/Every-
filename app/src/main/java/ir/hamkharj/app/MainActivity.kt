@@ -383,8 +383,6 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
    }
   }
   item {
-  }
-  item {
    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) {
     Column(Modifier.padding(20.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
      Text("مانده خالص بدهی‌های شخصی",color=Muted)
