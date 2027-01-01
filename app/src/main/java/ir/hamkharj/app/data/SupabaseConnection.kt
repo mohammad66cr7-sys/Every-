@@ -91,6 +91,8 @@ class SupabaseSessionVault(context: Context) {
     }
 }
 
+private class SupabaseHttpException(val statusCode: Int, message: String) : IllegalStateException(message)
+
 class SupabaseRestClient(context: Context) {
     private val configStore = SupabaseConfigStore(context)
     private val sessionVault = SupabaseSessionVault(context)
@@ -134,7 +136,7 @@ class SupabaseRestClient(context: Context) {
     suspend fun rpc(function: String, arguments: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         require(function.matches(Regex("^[a-z_]{2,64}$"))) { "Invalid RPC name" }
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
-        request("/rest/v1/rpc/$function", "POST", arguments, session.accessToken)
+        authorizedRequest("/rest/v1/rpc/$function", "POST", arguments)
     }
 
     suspend fun createOnlineGroup(name: String): String {
@@ -162,7 +164,7 @@ class SupabaseRestClient(context: Context) {
     suspend fun loadOnlineGroups(): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val uid = URLEncoder.encode(session.userId, "UTF-8")
-        val result = request("/rest/v1/expense_groups?select=id,name,created_at,group_members!inner(user_id)&group_members.user_id=eq.$uid&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val result = authorizedRequest("/rest/v1/expense_groups?select=id,name,created_at,group_members!inner(user_id)&group_members.user_id=eq.$uid&order=created_at.desc", "GET", JSONObject())
         val array = result.optJSONArray("array") ?: JSONArray()
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
@@ -170,7 +172,7 @@ class SupabaseRestClient(context: Context) {
     suspend fun loadMyProfileName(): String = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val uid = URLEncoder.encode(session.userId, "UTF-8")
-        val result = request("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject(), session.accessToken)
+        val result = authorizedRequest("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject())
         result.optJSONArray("array")?.optJSONObject(0)?.optString("display_name").orEmpty()
     }
 
@@ -179,21 +181,21 @@ class SupabaseRestClient(context: Context) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val uid = URLEncoder.encode(session.userId, "UTF-8")
         val query = "/rest/v1/profiles?id=eq.$uid"
-        val existing = request("$query&select=id", "GET", JSONObject(), session.accessToken)
+        val existing = authorizedRequest("$query&select=id", "GET", JSONObject())
         val rows = existing.optJSONArray("array") ?: JSONArray()
-        if (rows.length() > 0) request(query, "PATCH", JSONObject().put("display_name", name.trim()), session.accessToken)
-        else request("/rest/v1/profiles", "POST", JSONObject().put("id", session.userId).put("display_name", name.trim()), session.accessToken)
+        if (rows.length() > 0) authorizedRequest(query, "PATCH", JSONObject().put("display_name", name.trim()))
+        else authorizedRequest("/rest/v1/profiles", "POST", JSONObject().put("id", session.userId).put("display_name", name.trim()))
     }
 
     suspend fun loadOnlineGroupMembers(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val gid = URLEncoder.encode(groupId, "UTF-8")
-        val result = request("/rest/v1/group_members?select=user_id,role,joined_at&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject(), session.accessToken)
+        val result = authorizedRequest("/rest/v1/group_members?select=user_id,role,joined_at&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject())
         val array = result.optJSONArray("array") ?: JSONArray()
         (0 until array.length()).mapNotNull { index ->
             array.optJSONObject(index)?.also { member ->
                 val uid = URLEncoder.encode(member.optString("user_id"), "UTF-8")
-                val profile = request("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject(), session.accessToken)
+                val profile = authorizedRequest("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject())
                     .optJSONArray("array")?.optJSONObject(0)
                 member.put("display_name", profile?.optString("display_name").orEmpty())
             }
@@ -225,7 +227,7 @@ class SupabaseRestClient(context: Context) {
     suspend fun loadOnlineExpenses(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val gid = URLEncoder.encode(groupId, "UTF-8")
-        val result = request("/rest/v1/group_expenses?select=*,expense_shares(user_id,share_amount)&group_id=eq.$gid&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val result = authorizedRequest("/rest/v1/group_expenses?select=*,expense_shares(user_id,share_amount)&group_id=eq.$gid&order=created_at.desc", "GET", JSONObject())
         val array = result.optJSONArray("array") ?: JSONArray()
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
@@ -247,9 +249,28 @@ class SupabaseRestClient(context: Context) {
     suspend fun loadOnlinePersonalDebts(): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val uid = URLEncoder.encode(session.userId, "UTF-8")
-        val result = request("/rest/v1/personal_debts?select=*,personal_debt_payments(*)&or=(debtor_id.eq.$uid,creditor_id.eq.$uid)&order=created_at.desc", "GET", JSONObject(), session.accessToken)
+        val result = authorizedRequest("/rest/v1/personal_debts?select=*,personal_debt_payments(*)&or=(debtor_id.eq.$uid,creditor_id.eq.$uid)&order=created_at.desc", "GET", JSONObject())
         val array = result.optJSONArray("array") ?: JSONArray()
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+
+    private suspend fun authorizedRequest(path: String, method: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        try {
+            request(path, method, body, session.accessToken)
+        } catch (error: SupabaseHttpException) {
+            if (error.statusCode != 401) throw error
+            val refreshed = request("/auth/v1/token?grant_type=refresh_token", "POST",
+                JSONObject().put("refresh_token", session.refreshToken))
+            val user = refreshed.optJSONObject("user")
+            val next = SupabaseSession(
+                refreshed.getString("access_token"),
+                refreshed.optString("refresh_token").ifBlank { session.refreshToken },
+                user?.optString("id").takeUnless { it.isNullOrBlank() } ?: session.userId
+            )
+            sessionVault.save(next)
+            request(path, method, body, next.accessToken)
+        }
     }
 
     private fun request(path: String, method: String, body: JSONObject, bearer: String? = null): JSONObject {
@@ -276,7 +297,7 @@ class SupabaseRestClient(context: Context) {
                         .ifBlank { json.optString("error_description") }
                         .ifBlank { json.optString("error") }
                 }.getOrDefault("")
-                throw IllegalStateException(message.ifBlank { "خطای ارتباط با سرور ($status)" })
+                throw SupabaseHttpException(status, message.ifBlank { "خطای ارتباط با سرور ($status)" })
             }
             if (response.isBlank()) return JSONObject()
             return runCatching { JSONObject(response) }.getOrElse {
