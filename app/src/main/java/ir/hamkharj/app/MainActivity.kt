@@ -365,8 +365,8 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>
    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
      Column(Modifier.weight(1f)) {
-      Text("یادآوری روزانه بدهی",color=Color.White,fontWeight=FontWeight.SemiBold)
-      Text("هر ۲۴ ساعت یک اعلان برای بررسی حساب‌های باز",color=Muted,fontSize=11.sp)
+      Text("یادآوری سررسید بدهی",color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text("بررسی روزانه بدهی‌های سررسیدشده و عقب‌افتاده",color=Muted,fontSize=11.sp)
      }
      Switch(checked=remindersEnabled,onCheckedChange={ enabled ->
       if (!enabled) {
