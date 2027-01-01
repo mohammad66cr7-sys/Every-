@@ -27,6 +27,7 @@ import ir.hamkharj.app.domain.*
 import ir.hamkharj.app.data.HamKharjDatabase
 import ir.hamkharj.app.data.HamKharjRepository
 import ir.hamkharj.app.data.PersonalDebtEntity
+import ir.hamkharj.app.data.GroupSummary
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -48,7 +49,7 @@ private fun HamKharjApp() {
  val context = androidx.compose.ui.platform.LocalContext.current
  val repository = remember(context) { HamKharjRepository(HamKharjDatabase.get(context).dao()) }
  val ledger by repository.observePersonalLedger().collectAsState(initial = emptyList())
- val scope = rememberCoroutineScope()
+ val groups by repository.observeGroups().collectAsState(initial = emptyList())
  MaterialTheme(colorScheme = darkColorScheme(background=Ink, surface=Panel, primary=Gold, onPrimary=Ink, onBackground=Color.White, onSurface=Color.White)) {
   Scaffold(containerColor=Ink, bottomBar={
    NavigationBar(containerColor=Panel, contentColor=Gold) {
@@ -59,7 +60,7 @@ private fun HamKharjApp() {
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, Modifier.padding(pad))
-    1 -> PlaceholderScreen(Modifier.padding(pad),"گروه‌های من","مدیریت هزینه‌های سفر، خانواده و دوستان")
+    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
     }, onRepay = { debtor, creditor, amount, note ->
@@ -68,6 +69,117 @@ private fun HamKharjApp() {
    }
   }
  }
+}
+
+@Composable
+private fun GroupScreen(
+ groups: List<GroupSummary>,
+ onCreateGroup: suspend (String, List<String>) -> Unit,
+ onAddExpense: suspend (String, String, String, Long, List<String>) -> Unit,
+ modifier: Modifier = Modifier
+) {
+ var showCreate by remember { mutableStateOf(false) }
+ var expenseGroup by remember { mutableStateOf<GroupSummary?>(null) }
+ var error by remember { mutableStateOf("") }
+ val scope = rememberCoroutineScope()
+ LazyColumn(modifier.fillMaxSize().padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  item {
+   Spacer(Modifier.height(16.dp))
+   Text("گروه‌های من", color=Color.White, fontSize=27.sp, fontWeight=FontWeight.Bold)
+   Text("هزینه‌های سفر، خانواده و دوستان را با هم ثبت و تقسیم کن.", color=Muted, fontSize=13.sp)
+  }
+  item {
+   Button(onClick={showCreate=true}, modifier=Modifier.fillMaxWidth(), colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) {
+    Text("＋ ساخت گروه جدید")
+   }
+  }
+  if(groups.isEmpty()) item { InfoCard("هنوز گروهی نساخته‌ای. برای شروع یک گروه بساز و اعضا را اضافه کن.") }
+  items(groups, key={it.group.id}) { summary ->
+   Card(colors=CardDefaults.cardColors(containerColor=Panel), shape=RoundedCornerShape(18.dp), modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+     Text(summary.group.name, color=Gold, fontSize=19.sp, fontWeight=FontWeight.Bold)
+     Text("اعضا: "+summary.members.joinToString("، "){it.displayName}, color=Muted, fontSize=12.sp)
+     Text("تعداد هزینه‌ها: "+summary.expenses.size, color=Color.White, fontSize=12.sp)
+     Button(onClick={expenseGroup=summary}, colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink), modifier=Modifier.fillMaxWidth()) { Text("ثبت هزینه مشترک") }
+     summary.expenses.forEach { expense ->
+      Text(expense.title+" — "+money(expense.totalAmount)+" تومان", color=Color.White, fontSize=13.sp)
+     }
+    }
+   }
+  }
+ }
+ if(showCreate) GroupCreateDialog(onDismiss={showCreate=false}) { name, members ->
+  scope.launch {
+   try { onCreateGroup(name,members); showCreate=false; error="" }
+   catch(e:Exception) { error="ساخت گروه انجام نشد؛ نام گروه و حداقل دو عضو را بررسی کن." }
+  }
+ }
+ expenseGroup?.let { selected ->
+  GroupExpenseDialog(selected, onDismiss={expenseGroup=null}) { title,payer,amount ->
+   scope.launch {
+    try {
+     onAddExpense(selected.group.id,title,payer,amount,selected.members.map { it.id })
+     expenseGroup=null; error=""
+    } catch(e:Exception) { error="ثبت هزینه انجام نشد؛ پرداخت‌کننده و مبلغ را بررسی کن." }
+   }
+  }
+ }
+ if(error.isNotBlank()) AlertDialog(onDismissRequest={error=""}, title={Text("خطا",color=Gold)}, text={Text(error,color=Color.White)}, confirmButton={TextButton(onClick={error=""}){Text("باشه",color=Gold)}}, containerColor=Panel)
+}
+
+@Composable
+private fun GroupCreateDialog(onDismiss:()->Unit, onSave:suspend (String,List<String>)->Unit) {
+ var name by remember { mutableStateOf("") }
+ var members by remember { mutableStateOf("") }
+ var error by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+ AlertDialog(onDismissRequest=onDismiss, containerColor=Panel,
+  title={Text("ساخت گروه",color=Gold,fontWeight=FontWeight.Bold)},
+  text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedTextField(name,{name=it;error=""},label={Text("نام گروه")},singleLine=true)
+   OutlinedTextField(members,{members=it;error=""},label={Text("نام اعضا با ویرگول جدا شود")},placeholder={Text("مثلاً علی، رضا، محمد")})
+   Text("حداقل دو عضو وارد کن. فعلاً اعضا روی همین دستگاه ذخیره می‌شوند.",color=Muted,fontSize=11.sp)
+   if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
+  }},
+  confirmButton={TextButton(enabled=!saving,onClick={
+   val list=members.split("،",",").map{it.trim()}.filter{it.isNotEmpty()}.distinctBy{it.lowercase()}
+   if(name.isBlank()||list.size<2) error="نام گروه و حداقل دو عضو لازم است."
+   else { saving=true; scope.launch { try { onSave(name.trim(),list) } catch(e:Exception) { error="ساخت گروه ناموفق بود."; saving=false } } }
+  }){Text(if(saving)"در حال ذخیره..." else "ساخت گروه",color=Gold)}},
+  dismissButton={TextButton(onClick=onDismiss){Text("انصراف",color=Muted)}}
+ )
+}
+
+@Composable
+private fun GroupExpenseDialog(group:GroupSummary,onDismiss:()->Unit,onSave:suspend (String,String,Long)->Unit) {
+ var title by remember { mutableStateOf("") }
+ var payerName by remember { mutableStateOf(group.members.firstOrNull()?.displayName.orEmpty()) }
+ var amount by remember { mutableStateOf("") }
+ var error by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+ AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
+  title={Text("ثبت هزینه در "+group.group.name,color=Gold,fontWeight=FontWeight.Bold)},
+  text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedTextField(title,{title=it;error=""},label={Text("عنوان هزینه")},singleLine=true)
+   OutlinedTextField(payerName,{payerName=it;error=""},label={Text("چه کسی پرداخت کرد؟")},singleLine=true)
+   OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ کل به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
+   Text("سهم هزینه به‌صورت مساوی بین "+group.members.size+" عضو تقسیم می‌شود.",color=Muted,fontSize=11.sp)
+   if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
+  }},
+  confirmButton={TextButton(enabled=!saving,onClick={
+   val value=amount.toLongOrNull()
+   val payer=group.members.firstOrNull{it.displayName.equals(payerName.trim(),true)}
+   when {
+    title.isBlank()->error="عنوان هزینه را وارد کن."
+    payer==null->error="نام پرداخت‌کننده باید یکی از اعضای گروه باشد."
+    value==null||value<=0L->error="مبلغ معتبر وارد کن."
+    else->{saving=true;scope.launch{try{onSave(title.trim(),payer.id,value)}catch(e:Exception){error="ذخیره هزینه ناموفق بود."}finally{saving=false}}}
+   }
+  }){Text(if(saving)"در حال ذخیره..." else "ثبت هزینه",color=Gold)}},
+  dismissButton={TextButton(onClick=onDismiss){Text("انصراف",color=Muted)}}
+ )
 }
 
 @Composable
