@@ -8,5 +8,6 @@ data class GroupSummary(
     val expenses: List<GroupExpenseEntity>,
     /** Positive = member should receive; negative = member owes. */
     val netBalances: Map<String, Long>,
-    val suggestedSettlements: List<Settlement>
+    val suggestedSettlements: List<Settlement>,
+    val sharesByExpense: Map<String, Map<String, Long>> = emptyMap()
 )
