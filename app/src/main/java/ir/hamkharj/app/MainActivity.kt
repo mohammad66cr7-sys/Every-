@@ -31,6 +31,8 @@ import ir.hamkharj.app.data.GroupSummary
 import ir.hamkharj.app.data.GroupExpenseEntity
 import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.Date
+import java.util.Locale
 
 private val Ink = Color(0xFF090909)
 private val Panel = Color(0xFF171717)
@@ -131,6 +133,7 @@ private fun GroupScreen(
        Column(Modifier.weight(1f)) {
         Text(expense.title, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold)
         Text(money(expense.totalAmount)+" تومان", color=Muted, fontSize=12.sp)
+        Text(persianDateTime(expense.createdAt), color=Muted, fontSize=10.sp)
        }
        Row(verticalAlignment=Alignment.CenterVertically) {
         TextButton(onClick={ expenseToEdit = summary to expense }) {
@@ -324,6 +327,7 @@ private fun DebtScreen(
     Column(Modifier.padding(14.dp)) {
      Text(entry.fromPersonId+" ← "+entry.toPersonId,color=Color.White,fontWeight=FontWeight.SemiBold)
      Text((if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید: " else "بازپرداخت: ")+money(entry.amount.value)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
+     Text(persianDateTime(entry.createdAtEpochMillis),color=Muted,fontSize=10.sp)
      if(entry.note.isNotBlank()) Text(entry.note,color=Muted,fontSize=12.sp)
      Row(horizontalArrangement=Arrangement.End,modifier=Modifier.fillMaxWidth()) {
       TextButton(onClick={editing=entry}) { Text("ویرایش",color=Gold) }
@@ -445,6 +449,13 @@ private fun LedgerCard(title:String,amount:Long,subtitle:String,note:String="") 
    if(note.isNotBlank()) Text(note,color=Muted,fontSize=12.sp)
   }
  }
+}
+
+private fun persianDateTime(timestamp: Long): String {
+ val persianCalendar = android.icu.util.PersianCalendar(Locale("fa", "IR"))
+ val formatter = android.icu.text.SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale("fa", "IR"))
+ formatter.calendar = persianCalendar
+ return formatter.format(Date(timestamp))
 }
 
 private fun money(value:Long):String = value.toString().reversed().chunked(3).joinToString(",").reversed()
