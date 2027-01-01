@@ -249,7 +249,7 @@ private fun GroupManageDialog(
  onAddMember:suspend (String,String)->Unit,
  onRemoveMember:suspend (String,String)->Unit
 ) {
- var name by remember(group.group.id) { mutableStateOf(group.group.name) }
+ var name by remember(group.group.id,group.group.name) { mutableStateOf(group.group.name) }
  var newMember by remember { mutableStateOf("") }
  var error by remember { mutableStateOf("") }
  var busy by remember { mutableStateOf(false) }
