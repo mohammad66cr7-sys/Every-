@@ -1030,6 +1030,57 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
        }
        Divider(color=Color.DarkGray)
       }
+      Divider(color=Color.DarkGray)
+      Text("بدهی و طلب شخصی آنلاین",color=Gold,fontWeight=FontWeight.Bold,fontSize=15.sp)
+      Text("طرف حساب را از اعضای همین گروه انتخاب کن. سررسید اختیاری و فقط تاریخ است.",color=Muted,fontSize=10.sp)
+      onlineMembers.filter { it.optString("user_id")!=userId }.forEach { member ->
+       val memberId=member.optString("user_id")
+       OutlinedButton(onClick={selectedDebtPerson=memberId},modifier=Modifier.fillMaxWidth()) {
+        Text((if(selectedDebtPerson==memberId) "✓ " else "")+"عضو "+memberId.take(8),color=if(selectedDebtPerson==memberId) Gold else Color.White)
+       }
+      }
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+       OutlinedButton(onClick={onlineDebtDirection="I_OWE"}) { Text(if(onlineDebtDirection=="I_OWE") "✓ من بدهکارم" else "من بدهکارم",color=Gold) }
+       OutlinedButton(onClick={onlineDebtDirection="THEY_OWE"}) { Text(if(onlineDebtDirection=="THEY_OWE") "✓ او بدهکار است" else "او بدهکار است",color=Gold) }
+      }
+      OutlinedTextField(onlineDebtAmount,{onlineDebtAmount=it.filter(Char::isDigit)},modifier=Modifier.fillMaxWidth(),label={Text("مبلغ بدهی به تومان")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+      OutlinedTextField(onlineDebtNote,{onlineDebtNote=it},modifier=Modifier.fillMaxWidth(),label={Text("توضیحات (اختیاری)")},singleLine=true)
+      OutlinedTextField(onlineDebtDueDate,{onlineDebtDueDate=it},modifier=Modifier.fillMaxWidth(),label={Text("سررسید اختیاری (YYYY-MM-DD)")},singleLine=true)
+      Button(enabled=!busy && selectedDebtPerson.isNotBlank() && onlineDebtAmount.toLongOrNull()?.let { it>0 }==true &&
+        (onlineDebtDueDate.isBlank() || onlineDebtDueDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))),
+       onClick={
+        val amount=onlineDebtAmount.toLongOrNull() ?: 0L
+        val debtor=if(onlineDebtDirection=="I_OWE") userId!! else selectedDebtPerson
+        val creditor=if(onlineDebtDirection=="I_OWE") selectedDebtPerson else userId!!
+        busy=true
+        scope.launch { try {
+         client.createOnlineDebt(debtor,creditor,amount,onlineDebtNote,onlineDebtDueDate.ifBlank { null })
+         onlineDebtAmount="";onlineDebtNote="";onlineDebtDueDate=""
+         onlineDebts=client.loadOnlinePersonalDebts()
+         message="بدهی آنلاین ثبت شد."
+        } catch(e:Exception) { message=e.message ?: "ثبت بدهی انجام نشد." } finally { busy=false } }
+       },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("ثبت بدهی/طلب آنلاین") }
+      Text("سوابق بدهی‌های آنلاین",color=Gold,fontWeight=FontWeight.SemiBold)
+      if(onlineDebts.isEmpty()) Text("بدهی آنلاین ثبت نشده است.",color=Muted,fontSize=11.sp)
+      onlineDebts.forEach { debt ->
+       val debtorId=debt.optString("debtor_id")
+       val paidArray=debt.optJSONArray("personal_debt_payments") ?: org.json.JSONArray()
+       var paid=0L
+       for(i in 0 until paidArray.length()) paid+=paidArray.optJSONObject(i)?.optLong("amount",0L) ?: 0L
+       val remaining=(debt.optLong("original_amount")-paid).coerceAtLeast(0L)
+       Text((if(debtorId==userId) "تو بدهکاری" else "به تو بدهکارند")+" • "+remaining+" تومان",color=Color.White,fontSize=12.sp)
+       if(debt.optString("due_date").isNotBlank() && debt.optString("due_date")!="null")
+        Text("سررسید: "+debt.optString("due_date"),color=Muted,fontSize=10.sp)
+       if(debtorId==userId && remaining>0L) {
+        OutlinedTextField(onlineRepaymentAmount,{onlineRepaymentAmount=it.filter(Char::isDigit)},modifier=Modifier.fillMaxWidth(),label={Text("مبلغ بازپرداخت")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+        OutlinedButton(enabled=!busy && onlineRepaymentAmount.toLongOrNull()?.let { it>0 && it<=remaining }==true,onClick={
+         busy=true
+         scope.launch { try { client.repayOnlineDebt(debt.optString("id"),onlineRepaymentAmount.toLong());onlineRepaymentAmount="";onlineDebts=client.loadOnlinePersonalDebts();message="بازپرداخت ثبت شد." }
+          catch(e:Exception) { message=e.message ?: "بازپرداخت انجام نشد." } finally { busy=false } }
+        },modifier=Modifier.fillMaxWidth()) { Text("ثبت بازپرداخت",color=Gold) }
+       }
+       Divider(color=Color.DarkGray)
+      }
       OutlinedButton(onClick={activeOnlineGroup=null},modifier=Modifier.fillMaxWidth()) { Text("بستن گروه",color=Gold) }
      }
     }
