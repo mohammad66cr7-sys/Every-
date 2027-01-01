@@ -51,7 +51,7 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         dao.addDebtSafely(debt)
     }
 
-    suspend fun repay(payment: DebtPaymentEntity) {
-        dao.addPaymentSafely(payment)
+    suspend fun repay(debtorId: String, creditorId: String, amount: Long, note: String, paidAt: Long, paymentId: String) {
+        dao.repayPairSafely(debtorId, creditorId, amount, paidAt, note, paymentId)
     }
 }
