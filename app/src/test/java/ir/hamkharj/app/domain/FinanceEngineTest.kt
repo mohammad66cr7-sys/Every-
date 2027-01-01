@@ -1,31 +1,50 @@
 package ir.hamkharj.app.domain
+
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
+
 class FinanceEngineTest {
- @Test fun personalDebtIsDirectionalAndSeparate() {
-  val rows = listOf(
-   PersonalDebtEntry("1","me","friend",Toman(2_000_000),createdAtEpochMillis=1),
-   PersonalDebtEntry("2","me","friend",Toman(500_000),note="repayment",kind=PersonalEntryKind.REPAYMENT,createdAtEpochMillis=2)
-  )
-  assertEquals(1_500_000L, FinanceEngine.personalBalances(rows)["me" to "friend"])
- }
- @Test fun repaymentCannotExceedOutstandingDebt() {
-  val debt = PersonalDebtEntry("d1","me","friend",Toman(2_000),createdAtEpochMillis=1)
-  val after = FinanceEngine.recordRepayment(listOf(debt),"r1","me","friend",Toman(500),2)
-  assertEquals(1_500L, FinanceEngine.personalBalances(after)["me" to "friend"])
-  try {
-   FinanceEngine.recordRepayment(after,"r2","me","friend",Toman(1_501),3)
-   throw AssertionError("Overpayment should be rejected")
-  } catch (_: IllegalArgumentException) { }
- }
- @Test fun equalSplitPreservesExactTotal() {
-  val shares = FinanceEngine.splitEqually(Toman(100),listOf("a","b","c"))
-  assertEquals(100L,shares.values.sumOf { it.value })
-  assertEquals(34L,shares["a"]?.value)
- }
- @Test fun groupExpenseNetsPayerAndShares() {
-  val expense = GroupExpense("e","g","taxi","a",Toman(900),mapOf("a" to Toman(300),"b" to Toman(300),"c" to Toman(300)),1)
-  assertEquals(600L,FinanceEngine.groupNetBalances(listOf(expense))["a"])
-  assertEquals(-300L,FinanceEngine.groupNetBalances(listOf(expense))["b"])
- }
+    @Test
+    fun reciprocalDebtsAreNettedIntoOneBalance() {
+        val rows = listOf(
+            PersonalDebtEntry("1", "me", "friend", Toman(2_000_000), createdAtEpochMillis = 1),
+            PersonalDebtEntry("2", "friend", "me", Toman(500_000), createdAtEpochMillis = 2)
+        )
+        assertEquals(mapOf(("me" to "friend") to 1_500_000L), FinanceEngine.personalBalances(rows))
+    }
+
+    @Test
+    fun repaymentReducesTheOutstandingDebt() {
+        val debt = PersonalDebtEntry("1", "me", "friend", Toman(2_000_000), createdAtEpochMillis = 1)
+        val after = FinanceEngine.recordRepayment(listOf(debt), "2", "me", "friend", Toman(500_000), 2)
+        assertEquals(1_500_000L, FinanceEngine.personalBalances(after)["me" to "friend"])
+    }
+
+    @Test
+    fun repaymentCannotExceedOutstandingDebt() {
+        val debt = PersonalDebtEntry("1", "me", "friend", Toman(2_000), createdAtEpochMillis = 1)
+        assertThrows(IllegalArgumentException::class.java) {
+            FinanceEngine.recordRepayment(listOf(debt), "2", "me", "friend", Toman(2_001), 2)
+        }
+    }
+
+    @Test
+    fun equalSplitPreservesExactTotalAndRemainder() {
+        val shares = FinanceEngine.splitEqually(Toman(100), listOf("a", "b", "c"))
+        assertEquals(100L, shares.values.sumOf { it.value })
+        assertEquals(listOf(34L, 33L, 33L), shares.values.map { it.value })
+    }
+
+    @Test
+    fun groupExpenseNetsPayerAndShares() {
+        val expense = GroupExpense(
+            "e", "g", "taxi", "a", Toman(900),
+            mapOf("a" to Toman(300), "b" to Toman(300), "c" to Toman(300)), 1
+        )
+        val net = FinanceEngine.groupNetBalances(listOf(expense))
+        assertEquals(600L, net["a"])
+        assertEquals(-300L, net["b"])
+        assertEquals(-300L, net["c"])
+    }
 }
