@@ -66,6 +66,18 @@ interface HamKharjDao {
     @Query("SELECT * FROM expense_shares")
     fun observeAllShares(): Flow<List<ExpenseShareEntity>>
 
+    @Query("DELETE FROM expense_shares WHERE expenseId = :expenseId")
+    suspend fun deleteSharesForExpense(expenseId: String)
+
+    @Query("DELETE FROM group_expenses WHERE id = :expenseId")
+    suspend fun deleteExpense(expenseId: String)
+
+    @Transaction
+    suspend fun deleteGroupExpenseSafely(expenseId: String) {
+        deleteSharesForExpense(expenseId)
+        deleteExpense(expenseId)
+    }
+
     @Transaction
     suspend fun createGroupSafely(group: ExpenseGroupEntity, people: List<PersonEntity>) {
         require(group.name.isNotBlank()) { "Group name is required" }
