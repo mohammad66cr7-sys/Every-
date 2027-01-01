@@ -66,7 +66,8 @@ private fun HamKharjApp() {
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
     }, onRepay = { debtor, creditor, amount, note ->
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
-    }, modifier=Modifier.padding(pad))
+    }, onUpdateEntry = { id, kind, amount, note -> repository.updatePersonalEntry(id, kind, amount, note) },
+       onDeleteEntry = { id, kind -> repository.deletePersonalEntry(id, kind) }, modifier=Modifier.padding(pad))
    }
   }
  }
@@ -276,9 +277,20 @@ private fun HomeScreen(ledger:List<PersonalDebtEntry>, modifier:Modifier=Modifie
 }
 
 @Composable
-private fun DebtScreen(ledger:List<PersonalDebtEntry>, onAddDebt:suspend (String,String,Long,String)->Unit, onRepay:suspend (String,String,Long,String)->Unit, modifier:Modifier=Modifier) {
+private fun DebtScreen(
+ ledger:List<PersonalDebtEntry>,
+ onAddDebt:suspend (String,String,Long,String)->Unit,
+ onRepay:suspend (String,String,Long,String)->Unit,
+ onUpdateEntry:suspend (String,PersonalEntryKind,Long,String)->Unit,
+ onDeleteEntry:suspend (String,PersonalEntryKind)->Unit,
+ modifier:Modifier=Modifier
+) {
  var debtDialog by remember { mutableStateOf(false) }
  var payDialog by remember { mutableStateOf(false) }
+ var editing by remember { mutableStateOf<PersonalDebtEntry?>(null) }
+ var deleting by remember { mutableStateOf<PersonalDebtEntry?>(null) }
+ var error by remember { mutableStateOf("") }
+ val scope=rememberCoroutineScope()
  val balances=FinanceEngine.personalBalances(ledger)
  LazyColumn(modifier.fillMaxSize().padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   item {
@@ -297,19 +309,73 @@ private fun DebtScreen(ledger:List<PersonalDebtEntry>, onAddDebt:suspend (String
   else items(balances.entries.toList()) { (pair,amount) -> LedgerCard(pair.first+" به "+pair.second,amount,"مانده بدهی") }
   item { Text("تاریخچه تراکنش‌ها",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp) }
   if(ledger.isEmpty()) item { InfoCard("تراکنش‌های ثبت‌شده اینجا نمایش داده می‌شوند.") }
-  items(ledger.reversed()) { entry ->
-   LedgerCard(entry.fromPersonId+" ← "+entry.toPersonId,entry.amount.value,if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید" else "بازپرداخت",entry.note)
+  items(ledger.reversed(), key={it.id}) { entry ->
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(14.dp)) {
+     Text(entry.fromPersonId+" ← "+entry.toPersonId,color=Color.White,fontWeight=FontWeight.SemiBold)
+     Text((if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید: " else "بازپرداخت: ")+money(entry.amount.value)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
+     if(entry.note.isNotBlank()) Text(entry.note,color=Muted,fontSize=12.sp)
+     Row(horizontalArrangement=Arrangement.End,modifier=Modifier.fillMaxWidth()) {
+      TextButton(onClick={editing=entry}) { Text("ویرایش",color=Gold) }
+      TextButton(onClick={deleting=entry}) { Text("حذف",color=Color(0xFFFF7777)) }
+     }
+    }
+   }
   }
+  if(error.isNotBlank()) item { Text(error,color=Color(0xFFFF7777),fontSize=12.sp) }
   item { Spacer(Modifier.height(12.dp)) }
  }
  if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note ->
-  onAddDebt(debtor,creditor,amount,note)
-  debtDialog=false
+  onAddDebt(debtor,creditor,amount,note); debtDialog=false
  }
  if(payDialog) TransactionDialog("ثبت بازپرداخت","ثبت پرداخت",{payDialog=false},true) { debtor,creditor,amount,note ->
-  onRepay(debtor,creditor,amount,note)
-  payDialog=false
+  onRepay(debtor,creditor,amount,note); payDialog=false
  }
+ editing?.let { entry ->
+  PersonalEntryEditDialog(entry,onDismiss={editing=null}) { amount,note ->
+   scope.launch {
+    try { onUpdateEntry(entry.id,entry.kind,amount,note); editing=null;error="" }
+    catch(e:Exception) { error=if(entry.kind==PersonalEntryKind.DEBT) "مبلغ بدهی نمی‌تواند کمتر از بازپرداخت‌های ثبت‌شده باشد." else "مبلغ بازپرداخت از مانده قابل پرداخت بیشتر است." }
+   }
+  }
+ }
+ deleting?.let { entry ->
+  AlertDialog(onDismissRequest={deleting=null},containerColor=Panel,
+   title={Text("حذف تراکنش",color=Gold)},
+   text={Text(if(entry.kind==PersonalEntryKind.DEBT) "با حذف این بدهی، بازپرداخت‌های مربوط به آن نیز حذف می‌شوند. ادامه می‌دهی؟" else "این بازپرداخت حذف و مبلغ آن دوباره به بدهی باز اضافه می‌شود. ادامه می‌دهی؟",color=Color.White)},
+   confirmButton={TextButton(onClick={
+    scope.launch { try { onDeleteEntry(entry.id,entry.kind);deleting=null;error="" } catch(e:Exception) { error="حذف تراکنش انجام نشد.";deleting=null } }
+   }){Text("حذف",color=Color(0xFFFF7777))}},
+   dismissButton={TextButton(onClick={deleting=null}){Text("انصراف",color=Muted)}}
+  )
+ }
+}
+
+@Composable
+private fun PersonalEntryEditDialog(
+ entry:PersonalDebtEntry,
+ onDismiss:()->Unit,
+ onSave:suspend (Long,String)->Unit
+) {
+ var amount by remember(entry.id) { mutableStateOf(entry.amount.value.toString()) }
+ var note by remember(entry.id) { mutableStateOf(entry.note) }
+ var error by remember { mutableStateOf("") }
+ var saving by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+ AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
+  title={Text("ویرایش "+if(entry.kind==PersonalEntryKind.DEBT) "بدهی" else "بازپرداخت",color=Gold)},
+  text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+   OutlinedTextField(amount,{amount=it.filter(Char::isDigit);error=""},label={Text("مبلغ به تومان")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true)
+   OutlinedTextField(note,{note=it},label={Text("توضیحات")},singleLine=true)
+   if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=12.sp)
+  }},
+  confirmButton={TextButton(enabled=!saving,onClick={
+   val value=amount.toLongOrNull()
+   if(value==null||value<=0L) error="مبلغ معتبر وارد کن."
+   else { saving=true;scope.launch { try { onSave(value,note.trim()) } catch(e:Exception) { error="ذخیره تغییرات انجام نشد." } finally { saving=false } } }
+  }){Text(if(saving) "در حال ذخیره..." else "ذخیره تغییرات",color=Gold)}},
+  dismissButton={TextButton(onClick=onDismiss){Text("انصراف",color=Muted)}}
+ )
 }
 
 @Composable
