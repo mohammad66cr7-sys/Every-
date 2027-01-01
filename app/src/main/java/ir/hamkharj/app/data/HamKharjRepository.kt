@@ -74,7 +74,11 @@ class HamKharjRepository(private val dao: HamKharjDao) {
                     members = people.filter { it.id in memberIds },
                     expenses = groupExpenses,
                     netBalances = memberIds.associateWith { balances[it] ?: 0L },
-                    suggestedSettlements = FinanceEngine.suggestedSettlements(domainExpenses)
+                    suggestedSettlements = FinanceEngine.suggestedSettlements(domainExpenses),
+                    sharesByExpense = groupExpenses.associate { expense ->
+                        expense.id to allShares.filter { it.expenseId == expense.id }
+                            .associate { it.personId to it.shareAmount }
+                    }
                 )
             }
         }
@@ -110,6 +114,29 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         dao.addGroupExpenseSafely(
             GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt),
             shares.map { it.copy(expenseId = expenseId) }
+        )
+    }
+
+    suspend fun updateGroupExpense(
+        expenseId: String,
+        groupId: String,
+        title: String,
+        payerId: String,
+        total: Long,
+        memberIds: List<String>,
+        shareAmounts: List<Long>,
+        createdAt: Long
+    ) {
+        require(expenseId.isNotBlank() && total > 0L)
+        require(memberIds.isNotEmpty() && memberIds.distinct().size == memberIds.size)
+        require(shareAmounts.size == memberIds.size && shareAmounts.all { it >= 0L })
+        require(shareAmounts.fold(0L, Math::addExact) == total)
+        val shares = memberIds.mapIndexed { index, personId ->
+            ExpenseShareEntity(UUID.randomUUID().toString(), expenseId, personId, shareAmounts[index])
+        }
+        dao.updateGroupExpenseSafely(
+            GroupExpenseEntity(expenseId, groupId, title.trim(), total, payerId, createdAt),
+            shares
         )
     }
 
