@@ -1,5 +1,7 @@
 package ir.hamkharj.app.data
 
+import ir.hamkharj.app.domain.FinanceEngine
+import ir.hamkharj.app.domain.GroupExpense
 import ir.hamkharj.app.domain.PersonalDebtEntry
 import ir.hamkharj.app.domain.PersonalEntryKind
 import ir.hamkharj.app.domain.Toman
@@ -49,14 +51,30 @@ class HamKharjRepository(private val dao: HamKharjDao) {
         }
 
     fun observeGroups(): Flow<List<GroupSummary>> =
-        combine(dao.observeGroups(), dao.observeGroupMembers(), dao.observePeople(), dao.observeExpenses()) {
-                groups, memberships, people, expenses ->
+        combine(dao.observeGroups(), dao.observeGroupMembers(), dao.observePeople(), dao.observeExpenses(), dao.observeAllShares()) {
+                groups, memberships, people, expenses, allShares ->
             groups.map { group ->
                 val memberIds = memberships.filter { it.groupId == group.id }.map { it.personId }
+                val groupExpenses = expenses.filter { it.groupId == group.id }
+                val domainExpenses = groupExpenses.map { expense ->
+                    GroupExpense(
+                        id = expense.id,
+                        groupId = expense.groupId,
+                        title = expense.title,
+                        paidByPersonId = expense.paidByPersonId,
+                        total = Toman(expense.totalAmount),
+                        shares = allShares.filter { it.expenseId == expense.id }
+                            .associate { it.personId to Toman(it.shareAmount) },
+                        createdAtEpochMillis = expense.createdAt
+                    )
+                }
+                val balances = FinanceEngine.groupNetBalances(domainExpenses)
                 GroupSummary(
                     group = group,
                     members = people.filter { it.id in memberIds },
-                    expenses = expenses.filter { it.groupId == group.id }
+                    expenses = groupExpenses,
+                    netBalances = memberIds.associateWith { balances[it] ?: 0L },
+                    suggestedSettlements = FinanceEngine.suggestedSettlements(domainExpenses)
                 )
             }
         }
