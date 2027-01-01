@@ -10,6 +10,26 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface HamKharjDao {
+    @Query("SELECT COUNT(*) FROM people")
+    suspend fun countLocalPeople(): Int
+
+    @Query("SELECT COUNT(*) FROM personal_debts")
+    suspend fun countLocalDebts(): Int
+
+    @Query("SELECT COUNT(*) FROM debt_payments")
+    suspend fun countLocalDebtPayments(): Int
+
+    @Query("SELECT COUNT(*) FROM expense_groups")
+    suspend fun countLocalGroups(): Int
+
+    @Query("SELECT COUNT(*) FROM group_members")
+    suspend fun countLocalGroupMembers(): Int
+
+    @Query("SELECT COUNT(*) FROM group_expenses")
+    suspend fun countLocalGroupExpenses(): Int
+
+    @Query("SELECT COUNT(*) FROM expense_shares")
+    suspend fun countLocalExpenseShares(): Int
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun savePerson(person: PersonEntity)
 
