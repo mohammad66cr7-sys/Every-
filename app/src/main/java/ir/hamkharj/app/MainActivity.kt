@@ -60,7 +60,7 @@ private fun HamKharjApp() {
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, Modifier.padding(pad))
-    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
+    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
     }, onRepay = { debtor, creditor, amount, note ->
@@ -76,6 +76,7 @@ private fun GroupScreen(
  groups: List<GroupSummary>,
  onCreateGroup: suspend (String, List<String>) -> Unit,
  onAddExpense: suspend (String, String, String, Long, List<String>, List<Long>) -> Unit,
+ onDeleteExpense: suspend (String) -> Unit,
  modifier: Modifier = Modifier
 ) {
  var showCreate by remember { mutableStateOf(false) }
@@ -122,7 +123,18 @@ private fun GroupScreen(
      }
      Button(onClick={expenseGroup=summary}, colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink), modifier=Modifier.fillMaxWidth()) { Text("ثبت هزینه مشترک") }
      summary.expenses.forEach { expense ->
-      Text(expense.title+" — "+money(expense.totalAmount)+" تومان", color=Color.White, fontSize=13.sp)
+      Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
+       Column(Modifier.weight(1f)) {
+        Text(expense.title, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold)
+        Text(money(expense.totalAmount)+" تومان", color=Muted, fontSize=12.sp)
+       }
+       TextButton(onClick={
+        scope.launch {
+         try { onDeleteExpense(expense.id); error="" }
+         catch(e:Exception) { error="حذف هزینه انجام نشد." }
+        }
+       }) { Text("حذف", color=Color(0xFFFF7777)) }
+      }
      }
     }
    }
