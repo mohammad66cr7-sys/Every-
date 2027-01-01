@@ -83,7 +83,7 @@ private fun HamKharjApp() {
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
     }, onUpdateEntry = { id, kind, amount, note, dueDateEpochDay -> repository.updatePersonalEntry(id, kind, amount, note, dueDateEpochDay) },
        onDeleteEntry = { id, kind -> repository.deletePersonalEntry(id, kind) }, modifier=Modifier.padding(pad))
-    else -> SyncScreen(supabaseClient, Modifier.padding(pad))
+    else -> SyncScreen(supabaseClient, HamKharjDatabase.get(context).dao(), Modifier.padding(pad))
    }
   }
  }
@@ -819,7 +819,7 @@ private fun PlaceholderScreen(modifier:Modifier,title:String,subtitle:String) {
 }
 
 @Composable
-private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
+private fun SyncScreen(client:SupabaseRestClient, localDao:ir.hamkharj.app.data.HamKharjDao, modifier:Modifier=Modifier) {
  val context=androidx.compose.ui.platform.LocalContext.current
  val configStore=remember(context) { SupabaseConfigStore(context) }
  val saved=remember(context) { configStore.load() }
@@ -852,6 +852,7 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var busy by remember { mutableStateOf(false) }
  var otpSent by remember { mutableStateOf(false) }
  var message by remember { mutableStateOf("") }
+ var migrationPreview by remember { mutableStateOf<List<Pair<String,Int>>?>(null) }
  val scope=rememberCoroutineScope()
  LaunchedEffect(userId) {
   if(userId!=null) {
@@ -924,6 +925,42 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
    }
   }
   if(userId!=null) {
+   item {
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+      Text("بررسی انتقال اطلاعات قبلی",color=Gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
+      Text("ابتدا تعداد داده‌های گوشی بررسی می‌شود. هیچ داده‌ای در این مرحله ارسال یا تغییر نمی‌کند.",color=Muted,fontSize=11.sp)
+      Button(enabled=!busy,onClick={
+       busy=true
+       scope.launch { try {
+        migrationPreview=listOf(
+         "افراد محلی" to localDao.countLocalPeople(),
+         "گروه‌های محلی" to localDao.countLocalGroups(),
+         "اعضای گروه‌ها" to localDao.countLocalGroupMembers(),
+         "هزینه‌های گروهی" to localDao.countLocalGroupExpenses(),
+         "سهم‌های هزینه" to localDao.countLocalExpenseShares(),
+         "بدهی‌های شخصی" to localDao.countLocalDebts(),
+         "بازپرداخت‌ها" to localDao.countLocalDebtPayments()
+        )
+        message="پیش‌نمایش اطلاعات محلی آماده شد؛ هنوز چیزی منتقل نشده است."
+       } catch(e:Exception) { message=e.message ?: "بررسی اطلاعات انجام نشد." }
+       finally { busy=false } }
+      },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Gold,contentColor=Ink)) { Text("محاسبه پیش‌نمایش انتقال") }
+      migrationPreview?.forEach { (label,count) ->
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+        Text(label,color=Color.White,fontSize=12.sp)
+        Text(count.toString(),color=Gold,fontWeight=FontWeight.Bold)
+       }
+      }
+      if(migrationPreview!=null) {
+       Divider(color=Color.DarkGray)
+       Text("وضعیت: آماده‌سازی، نه انتقال",color=Gold,fontWeight=FontWeight.SemiBold,fontSize=12.sp)
+       Text("اعضای قدیمی گوشی فقط نام و شناسه محلی دارند؛ تا وقتی هر شخص حساب واقعی خودش را تأیید و به آن عضو متصل نکند، انتقال هزینه‌ها و بدهی‌ها به سرور امن نیست. بنابراین این نسخه عمداً هیچ عضو یا تراکنشی را خودکار به حساب فعلی نسبت نمی‌دهد.",color=Muted,fontSize=11.sp)
+       Text("برای جلوگیری از انتقال اشتباه یا تکراری، انتقال نهایی پس از اتصال هویت اعضا و اجرای تست روی پروژه Supabase واقعی انجام می‌شود.",color=Muted,fontSize=11.sp)
+      }
+     }
+    }
+   }
    item {
     Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) {
      Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
