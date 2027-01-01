@@ -981,9 +981,26 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
       Text("گروه: "+activeOnlineGroup!!.optString("name"),color=Gold,fontWeight=FontWeight.Bold,fontSize=16.sp)
       Text("اعضای گروه",color=Color.White,fontWeight=FontWeight.SemiBold)
       onlineMembers.forEach { member ->
-       val profile=member.optJSONObject("profiles")
        val memberId=member.optString("user_id")
-       Text((profile?.optString("display_name")?.takeIf { it.isNotBlank() } ?: "عضو "+memberId.take(8))+"  •  "+memberId.take(8),color=Muted,fontSize=11.sp)
+       Text("عضو "+memberId.take(8),color=Muted,fontSize=11.sp)
+      }
+      val onlineNetBalances=onlineMembers.associate { it.optString("user_id") to 0L }.toMutableMap()
+      onlineExpenses.filter { it.optString("status")=="APPROVED" }.forEach { expense ->
+       val payer=expense.optString("paid_by")
+       onlineNetBalances[payer]=(onlineNetBalances[payer] ?: 0L)+expense.optLong("total_amount")
+       val shares=expense.optJSONArray("expense_shares") ?: org.json.JSONArray()
+       for(index in 0 until shares.length()) {
+        val share=shares.optJSONObject(index) ?: continue
+        val memberId=share.optString("user_id")
+        onlineNetBalances[memberId]=(onlineNetBalances[memberId] ?: 0L)-share.optLong("share_amount")
+       }
+      }
+      Text("مانده اعضا (فقط هزینه‌های تأییدشده)",color=Gold,fontWeight=FontWeight.SemiBold)
+      onlineMembers.forEach { member ->
+       val memberId=member.optString("user_id")
+       val net=onlineNetBalances[memberId] ?: 0L
+       val label=when { net>0 -> "طلبکار";net<0 -> "بدهکار";else -> "تسویه" }
+       Text("عضو "+memberId.take(8)+" • "+label+" • "+kotlin.math.abs(net)+" تومان",color=Color.White,fontSize=11.sp)
       }
       Divider(color=Color.DarkGray)
       Text("ثبت هزینه آنلاین",color=Gold,fontWeight=FontWeight.SemiBold)
