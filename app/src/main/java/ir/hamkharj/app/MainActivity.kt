@@ -838,6 +838,8 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
  var onlineExpenseTitle by remember { mutableStateOf("") }
  var onlineExpenseAmount by remember { mutableStateOf("") }
  var onlinePaymentType by remember { mutableStateOf("CASH") }
+ var onlineShareMode by remember { mutableStateOf("EQUAL") }
+ var onlineCustomSharesText by remember { mutableStateOf("") }
  var onlineDebts by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
  var selectedDebtPerson by remember { mutableStateOf("") }
  var onlineDebtDirection by remember { mutableStateOf("I_OWE") }
@@ -1020,16 +1022,32 @@ private fun SyncScreen(client:SupabaseRestClient, modifier:Modifier=Modifier) {
        OutlinedButton(onClick={onlinePaymentType="CASH"}) { Text(if(onlinePaymentType=="CASH") "✓ نقدی" else "نقدی",color=Gold) }
        OutlinedButton(onClick={onlinePaymentType="NON_CASH"}) { Text(if(onlinePaymentType=="NON_CASH") "✓ غیرنقدی" else "غیرنقدی",color=Gold) }
       }
-      Text("هزینه به‌طور مساوی بین اعضای آنلاین تقسیم می‌شود؛ باقیمانده تومان نیز بین اعضای اول پخش می‌شود.",color=Muted,fontSize=10.sp)
-      Button(enabled=!busy && onlineExpenseTitle.isNotBlank() && onlineExpenseAmount.toLongOrNull()?.let { it>0 }==true && onlineMembers.isNotEmpty(),onClick={
+      Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+       OutlinedButton(onClick={onlineShareMode="EQUAL"}) { Text(if(onlineShareMode=="EQUAL") "✓ مساوی" else "مساوی",color=Gold) }
+       OutlinedButton(onClick={onlineShareMode="CUSTOM"}) { Text(if(onlineShareMode=="CUSTOM") "✓ دلخواه" else "سهم دلخواه",color=Gold) }
+      }
+      if(onlineShareMode=="CUSTOM") {
+       Text("سهم هر عضو را به ترتیب اعضای نمایش‌داده‌شده وارد کن؛ با ویرگول جدا کن.",color=Muted,fontSize=10.sp)
+       Text("ترتیب: "+onlineMembers.joinToString("، ") { it.optString("display_name").ifBlank { it.optString("user_id").take(8) } },color=Muted,fontSize=10.sp)
+       OutlinedTextField(onlineCustomSharesText,{onlineCustomSharesText=it.filter { ch -> ch.isDigit() || ch==',' || ch=='،' || ch==' ' }},modifier=Modifier.fillMaxWidth(),label={Text("مثلاً ۵۰۰۰۰، ۳۰۰۰۰")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+      } else {
+       Text("هزینه به‌طور مساوی بین اعضای آنلاین تقسیم می‌شود؛ باقیمانده تومان نیز بین اعضای اول پخش می‌شود.",color=Muted,fontSize=10.sp)
+      }
+      val parsedCustomShares=onlineCustomSharesText.split(',', '،').mapNotNull { it.trim().takeIf(String::isNotEmpty)?.toLongOrNull() }
+      val customSharesValid=onlineShareMode!="CUSTOM" || (parsedCustomShares.size==onlineMembers.size && parsedCustomShares.all { it>=0L } && parsedCustomShares.sum()==(onlineExpenseAmount.toLongOrNull() ?: -1L))
+      Button(enabled=!busy && onlineExpenseTitle.isNotBlank() && onlineExpenseAmount.toLongOrNull()?.let { it>0 }==true && onlineMembers.isNotEmpty() && customSharesValid,onClick={
        val total=onlineExpenseAmount.toLongOrNull() ?: 0L
-       val base=total/onlineMembers.size
-       val remainder=(total%onlineMembers.size).toInt()
-       val shares=onlineMembers.mapIndexed { index, member -> member.optString("user_id") to (base + if(index<remainder) 1 else 0) }
+       val shares=if(onlineShareMode=="CUSTOM") {
+        onlineMembers.mapIndexed { index, member -> member.optString("user_id") to parsedCustomShares[index] }
+       } else {
+        val base=total/onlineMembers.size
+        val remainder=(total%onlineMembers.size).toInt()
+        onlineMembers.mapIndexed { index, member -> member.optString("user_id") to (base + if(index<remainder) 1 else 0) }
+       }
        busy=true
        scope.launch { try {
         client.createOnlineExpense(activeOnlineGroup!!.optString("id"),onlineExpenseTitle,total,userId!!,onlinePaymentType,shares)
-        onlineExpenseTitle="";onlineExpenseAmount=""
+        onlineExpenseTitle="";onlineExpenseAmount="";onlineCustomSharesText="";onlineShareMode="EQUAL"
         onlineExpenses=client.loadOnlineExpenses(activeOnlineGroup!!.optString("id"))
         message="هزینه آنلاین ثبت شد و در انتظار تأیید عضو دیگر است."
        } catch(e:Exception) { message=e.message ?: "ثبت هزینه انجام نشد." } finally { busy=false } }
