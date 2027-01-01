@@ -62,7 +62,7 @@ private fun HamKharjApp() {
    }
   }) { pad ->
    when(tab) {
-    0 -> HomeScreen(ledger, Modifier.padding(pad))
+    0 -> HomeScreen(ledger, groups, Modifier.padding(pad))
     1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note))
@@ -285,27 +285,77 @@ private fun GroupExpenseDialog(
 }
 
 @Composable
-private fun HomeScreen(ledger:List<PersonalDebtEntry>, modifier:Modifier=Modifier) {
- val total = FinanceEngine.personalBalances(ledger).values.sum()
+private fun HomeScreen(ledger:List<PersonalDebtEntry>, groups:List<GroupSummary>, modifier:Modifier=Modifier) {
+ val personalBalances = FinanceEngine.personalBalances(ledger)
+ val outstanding = personalBalances.values.sum()
+ val debtCreated = ledger.filter { it.kind == PersonalEntryKind.DEBT }.sumOf { it.amount.value }
+ val repayments = ledger.filter { it.kind == PersonalEntryKind.REPAYMENT }.sumOf { it.amount.value }
+ val groupExpenses = groups.sumOf { group -> group.expenses.sumOf { it.totalAmount } }
+ val groupCount = groups.size
+ val expenseCount = groups.sumOf { it.expenses.size }
  LazyColumn(modifier.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(15.dp)) {
   item {
    Spacer(Modifier.height(18.dp))
    Text("HAMKHARJ",color=Gold,fontSize=13.sp,letterSpacing=3.sp,fontWeight=FontWeight.Bold)
    Text("هم‌خرج",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
-   Text("حساب‌وکتاب شفاف، بدون دردسر",color=Muted)
+   Text("گزارش خلاصه حساب‌وکتاب",color=Muted)
   }
   item {
    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()) {
-    Column(Modifier.padding(20.dp)) {
-     Text("مجموع مانده بدهی‌های ثبت‌شده",color=Muted)
-     Spacer(Modifier.height(10.dp))
-     Text(money(total)+" تومان",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
-     Text(if(ledger.isEmpty()) "هنوز تراکنشی ثبت نشده است." else ledger.size.toString()+" تراکنش در این نشست ثبت شده است.",color=Muted,fontSize=12.sp)
+    Column(Modifier.padding(20.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
+     Text("مانده خالص بدهی‌های شخصی",color=Muted)
+     Text(money(outstanding)+" تومان",color=Gold,fontSize=25.sp,fontWeight=FontWeight.Bold)
+     Text("این عدد پس از خالص‌سازی بدهی‌های متقابل محاسبه شده است.",color=Muted,fontSize=11.sp)
     }
    }
   }
-  item { ActionCard("هزینه گروهی","هزینه سفر یا جمع دوستان را تقسیم کن","در حال توسعه") }
-  item { ActionCard("بدهی و طلب شخصی","ثبت بدهی، بازپرداخت و مشاهده مانده حساب","از بخش بدهی‌ها") }
+  item {
+   Text("گزارش بدهی و طلب شخصی",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp)
+   Row(horizontalArrangement=Arrangement.spacedBy(9.dp),modifier=Modifier.fillMaxWidth()) {
+    Card(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+     Column(Modifier.padding(13.dp)) {
+      Text("کل بدهی ثبت‌شده",color=Muted,fontSize=11.sp)
+      Text(money(debtCreated),color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+      Text("تومان",color=Muted,fontSize=10.sp)
+     }
+    }
+    Card(modifier=Modifier.weight(1f),colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp)) {
+     Column(Modifier.padding(13.dp)) {
+      Text("کل بازپرداخت",color=Muted,fontSize=11.sp)
+      Text(money(repayments),color=Color.White,fontSize=16.sp,fontWeight=FontWeight.Bold)
+      Text("تومان",color=Muted,fontSize=10.sp)
+     }
+    }
+   }
+   Spacer(Modifier.height(7.dp))
+   Text("مانده‌های باز: "+personalBalances.size+" حساب",color=Muted,fontSize=12.sp)
+  }
+  item {
+   Text("گزارش هزینه‌های گروهی",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp)
+   Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+     Text("مجموع هزینه‌های ثبت‌شده",color=Muted,fontSize=12.sp)
+     Text(money(groupExpenses)+" تومان",color=Gold,fontSize=21.sp,fontWeight=FontWeight.Bold)
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+      Text("تعداد گروه‌ها: "+groupCount,color=Color.White,fontSize=12.sp)
+      Text("تعداد هزینه‌ها: "+expenseCount,color=Color.White,fontSize=12.sp)
+     }
+    }
+   }
+  }
+  if(groups.isNotEmpty()) {
+   item { Text("تفکیک گروه‌ها",color=Gold,fontWeight=FontWeight.Bold,fontSize=17.sp) }
+   items(groups,key={it.group.id}) { group ->
+    val total = group.expenses.sumOf { it.totalAmount }
+    Card(colors=CardDefaults.cardColors(containerColor=Panel),shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()) {
+     Column(Modifier.padding(14.dp)) {
+      Text(group.group.name,color=Color.White,fontWeight=FontWeight.SemiBold)
+      Text(money(total)+" تومان · "+group.expenses.size+" هزینه",color=Muted,fontSize=12.sp)
+     }
+    }
+   }
+  }
+  item { Text("گزارش‌ها با اطلاعات ذخیره‌شده روی همین دستگاه محاسبه می‌شوند.",color=Muted,fontSize=11.sp) }
  }
 }
 
