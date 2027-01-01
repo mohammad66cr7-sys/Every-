@@ -13,7 +13,8 @@ data class PersonalDebtEntity(
     val creditorId: String,
     val originalAmount: Long,
     val createdAt: Long,
-    val note: String = ""
+    val note: String = "",
+    val dueDateEpochDay: Long? = null
 )
 
 @Entity(tableName = "debt_payments")
