@@ -87,6 +87,7 @@ private fun GroupScreen(
  var showCreate by remember { mutableStateOf(false) }
  var expenseGroup by remember { mutableStateOf<GroupSummary?>(null) }
  var expenseToEdit by remember { mutableStateOf<Pair<GroupSummary, GroupExpenseEntity>?>(null) }
+ var expenseToView by remember { mutableStateOf<Pair<GroupSummary, GroupExpenseEntity>?>(null) }
  var error by remember { mutableStateOf("") }
  val scope = rememberCoroutineScope()
  LazyColumn(modifier.fillMaxSize().padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -134,6 +135,7 @@ private fun GroupScreen(
         Text(expense.title, color=Color.White, fontSize=13.sp, fontWeight=FontWeight.SemiBold)
         Text(money(expense.totalAmount)+" تومان", color=Muted, fontSize=12.sp)
         Text(persianDateTime(expense.createdAt), color=Muted, fontSize=10.sp)
+        TextButton(onClick={ expenseToView = summary to expense }, contentPadding=PaddingValues(0.dp)) { Text("جزئیات هزینه", color=Gold, fontSize=11.sp) }
        }
        Row(verticalAlignment=Alignment.CenterVertically) {
         TextButton(onClick={ expenseToEdit = summary to expense }) {
@@ -182,6 +184,24 @@ private fun GroupScreen(
     } catch(e:Exception) { error="ویرایش هزینه انجام نشد؛ مبلغ و سهم اعضا را بررسی کن." }
    }
   }
+ }
+ expenseToView?.let { (selected, expense) ->
+  val payer = selected.members.firstOrNull { it.id == expense.paidByPersonId }?.displayName ?: "نامشخص"
+  val shares = selected.sharesByExpense[expense.id].orEmpty()
+  AlertDialog(onDismissRequest={expenseToView=null}, containerColor=Panel,
+   title={Text("جزئیات هزینه",color=Gold,fontWeight=FontWeight.Bold)},
+   text={Column(verticalArrangement=Arrangement.spacedBy(7.dp)) {
+    Text("گروه: "+selected.group.name,color=Color.White)
+    Text("عنوان: "+expense.title,color=Color.White)
+    Text("پرداخت‌کننده: "+payer,color=Muted)
+    Text("مبلغ کل: "+money(expense.totalAmount)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
+    Text("تاریخ: "+persianDateTime(expense.createdAt),color=Muted)
+    Divider(color=Gold.copy(alpha=0.35f))
+    Text("سهم اعضا",color=Gold,fontWeight=FontWeight.SemiBold)
+    selected.members.forEach { member -> Text(member.displayName+" : "+money(shares[member.id] ?: 0L)+" تومان",color=Color.White,fontSize=12.sp) }
+   }},
+   confirmButton={TextButton(onClick={expenseToView=null}){Text("بستن",color=Gold)}}
+  )
  }
  if(error.isNotBlank()) AlertDialog(onDismissRequest={error=""}, title={Text("خطا",color=Gold)}, text={Text(error,color=Color.White)}, confirmButton={TextButton(onClick={error=""}){Text("باشه",color=Gold)}}, containerColor=Panel)
 }
@@ -302,6 +322,7 @@ private fun DebtScreen(
  var payDialog by remember { mutableStateOf(false) }
  var editing by remember { mutableStateOf<PersonalDebtEntry?>(null) }
  var deleting by remember { mutableStateOf<PersonalDebtEntry?>(null) }
+ var viewing by remember { mutableStateOf<PersonalDebtEntry?>(null) }
  var error by remember { mutableStateOf("") }
  val scope=rememberCoroutineScope()
  val balances=FinanceEngine.personalBalances(ledger)
@@ -329,6 +350,7 @@ private fun DebtScreen(
      Text((if(entry.kind==PersonalEntryKind.DEBT) "بدهی جدید: " else "بازپرداخت: ")+money(entry.amount.value)+" تومان",color=Gold,fontWeight=FontWeight.Bold)
      Text(persianDateTime(entry.createdAtEpochMillis),color=Muted,fontSize=10.sp)
      if(entry.note.isNotBlank()) Text(entry.note,color=Muted,fontSize=12.sp)
+     TextButton(onClick={viewing=entry}, contentPadding=PaddingValues(0.dp)) { Text("مشاهده جزئیات",color=Gold,fontSize=11.sp) }
      Row(horizontalArrangement=Arrangement.End,modifier=Modifier.fillMaxWidth()) {
       TextButton(onClick={editing=entry}) { Text("ویرایش",color=Gold) }
       TextButton(onClick={deleting=entry}) { Text("حذف",color=Color(0xFFFF7777)) }
@@ -338,6 +360,20 @@ private fun DebtScreen(
   }
   if(error.isNotBlank()) item { Text(error,color=Color(0xFFFF7777),fontSize=12.sp) }
   item { Spacer(Modifier.height(12.dp)) }
+ }
+ viewing?.let { entry ->
+  AlertDialog(onDismissRequest={viewing=null},containerColor=Panel,
+   title={Text("جزئیات تراکنش",color=Gold,fontWeight=FontWeight.Bold)},
+   text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Text("نوع: "+if(entry.kind==PersonalEntryKind.DEBT) "ثبت بدهی" else "بازپرداخت",color=Gold)
+    Text("بدهکار: "+entry.fromPersonId,color=Color.White)
+    Text("طلبکار: "+entry.toPersonId,color=Color.White)
+    Text("مبلغ: "+money(entry.amount.value)+" تومان",color=Color.White,fontWeight=FontWeight.Bold)
+    Text("تاریخ و ساعت: "+persianDateTime(entry.createdAtEpochMillis),color=Muted)
+    if(entry.note.isNotBlank()) Text("توضیحات: "+entry.note,color=Muted)
+   }},
+   confirmButton={TextButton(onClick={viewing=null}){Text("بستن",color=Gold)}}
+  )
  }
  if(debtDialog) TransactionDialog("ثبت بدهی جدید","ثبت بدهی",{debtDialog=false}) { debtor,creditor,amount,note ->
   onAddDebt(debtor,creditor,amount,note); debtDialog=false
