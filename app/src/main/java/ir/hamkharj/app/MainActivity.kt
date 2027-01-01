@@ -69,7 +69,7 @@ private fun HamKharjApp() {
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, groups, Modifier.padding(pad))
-    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, modifier=Modifier.padding(pad))
+    1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis()) }, onRenameGroup = { id, name -> repository.renameGroup(id, name) }, onAddMember = { id, name -> repository.addGroupMember(id, name) }, onRemoveMember = { id, personId -> repository.removeGroupMember(id, personId) }, onDeleteGroup = { id -> repository.deleteGroup(id) }, modifier=Modifier.padding(pad))
     else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note, dueDateEpochDay ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note, dueDateEpochDay))
     }, onRepay = { debtor, creditor, amount, note ->
@@ -88,12 +88,18 @@ private fun GroupScreen(
  onAddExpense: suspend (String, String, String, Long, List<String>, List<Long>) -> Unit,
  onDeleteExpense: suspend (String) -> Unit,
  onUpdateExpense: suspend (String, String, String, String, Long, List<String>, List<Long>) -> Unit,
+ onRenameGroup: suspend (String, String) -> Unit,
+ onAddMember: suspend (String, String) -> Unit,
+ onRemoveMember: suspend (String, String) -> Unit,
+ onDeleteGroup: suspend (String) -> Unit,
  modifier: Modifier = Modifier
 ) {
  var showCreate by remember { mutableStateOf(false) }
  var expenseGroup by remember { mutableStateOf<GroupSummary?>(null) }
  var expenseToEdit by remember { mutableStateOf<Pair<GroupSummary, GroupExpenseEntity>?>(null) }
  var expenseToView by remember { mutableStateOf<Pair<GroupSummary, GroupExpenseEntity>?>(null) }
+ var groupToManage by remember { mutableStateOf<GroupSummary?>(null) }
+ var groupToDelete by remember { mutableStateOf<GroupSummary?>(null) }
  var error by remember { mutableStateOf("") }
  val scope = rememberCoroutineScope()
  LazyColumn(modifier.fillMaxSize().padding(18.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -114,6 +120,10 @@ private fun GroupScreen(
      Text(summary.group.name, color=Gold, fontSize=19.sp, fontWeight=FontWeight.Bold)
      Text("اعضا: "+summary.members.joinToString("، "){it.displayName}, color=Muted, fontSize=12.sp)
      Text("تعداد هزینه‌ها: "+summary.expenses.size, color=Color.White, fontSize=12.sp)
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+      OutlinedButton(onClick={groupToManage=summary},modifier=Modifier.weight(1f)) { Text("مدیریت گروه",color=Gold,fontSize=11.sp) }
+      OutlinedButton(onClick={groupToDelete=summary},modifier=Modifier.weight(1f),colors=ButtonDefaults.outlinedButtonColors(contentColor=Color(0xFFFF7777))) { Text("حذف گروه",fontSize=11.sp) }
+     }
      if (summary.expenses.isNotEmpty()) {
       Text("وضعیت حساب اعضا", color=Gold, fontWeight=FontWeight.SemiBold, fontSize=14.sp)
       summary.members.forEach { member ->
@@ -166,6 +176,25 @@ private fun GroupScreen(
    catch(e:Exception) { error="ساخت گروه انجام نشد؛ نام گروه و حداقل دو عضو را بررسی کن." }
   }
  }
+ groupToManage?.let { selected ->
+  GroupManageDialog(
+   group=selected,
+   onDismiss={groupToManage=null},
+   onRename=onRenameGroup,
+   onAddMember=onAddMember,
+   onRemoveMember=onRemoveMember
+  )
+ }
+ groupToDelete?.let { selected ->
+  AlertDialog(onDismissRequest={groupToDelete=null},containerColor=Panel,
+   title={Text("حذف گروه",color=Gold,fontWeight=FontWeight.Bold)},
+   text={Text("گروه «"+selected.group.name+"» و تمام هزینه‌ها و سهم‌های ثبت‌شده آن حذف می‌شوند. این کار قابل بازگشت نیست. ادامه می‌دهی؟",color=Color.White)},
+   confirmButton={TextButton(onClick={
+    scope.launch { try { onDeleteGroup(selected.group.id);groupToDelete=null;error="" } catch(e:Exception) { error="حذف گروه انجام نشد.";groupToDelete=null } }
+   }){Text("حذف کامل",color=Color(0xFFFF7777))}},
+   dismissButton={TextButton(onClick={groupToDelete=null}){Text("انصراف",color=Muted)}}
+  )
+ }
  expenseGroup?.let { selected ->
   GroupExpenseDialog(selected, onDismiss={expenseGroup=null}) { title,payer,amount,shares ->
    scope.launch {
@@ -210,6 +239,51 @@ private fun GroupScreen(
   )
  }
  if(error.isNotBlank()) AlertDialog(onDismissRequest={error=""}, title={Text("خطا",color=Gold)}, text={Text(error,color=Color.White)}, confirmButton={TextButton(onClick={error=""}){Text("باشه",color=Gold)}}, containerColor=Panel)
+}
+
+@Composable
+private fun GroupManageDialog(
+ group:GroupSummary,
+ onDismiss:()->Unit,
+ onRename:suspend (String,String)->Unit,
+ onAddMember:suspend (String,String)->Unit,
+ onRemoveMember:suspend (String,String)->Unit
+) {
+ var name by remember(group.group.id) { mutableStateOf(group.group.name) }
+ var newMember by remember { mutableStateOf("") }
+ var error by remember { mutableStateOf("") }
+ var busy by remember { mutableStateOf(false) }
+ val scope=rememberCoroutineScope()
+ AlertDialog(onDismissRequest=onDismiss,containerColor=Panel,
+  title={Text("مدیریت گروه",color=Gold,fontWeight=FontWeight.Bold)},
+  text={Column(verticalArrangement=Arrangement.spacedBy(9.dp)) {
+   OutlinedTextField(name,{name=it;error=""},label={Text("نام گروه")},singleLine=true)
+   OutlinedButton(enabled=!busy && name.isNotBlank() && name.trim()!=group.group.name,onClick={
+    busy=true
+    scope.launch { try { onRename(group.group.id,name.trim());error="" } catch(e:Exception) { error="تغییر نام گروه انجام نشد." } finally { busy=false } }
+   },modifier=Modifier.fillMaxWidth()) { Text("ذخیره نام گروه",color=Gold) }
+   Divider(color=Gold.copy(alpha=0.3f))
+   Text("اعضای گروه",color=Gold,fontWeight=FontWeight.SemiBold)
+   group.members.forEach { member ->
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween) {
+     Text(member.displayName,color=Color.White,fontSize=13.sp)
+     TextButton(enabled=!busy && group.members.size>2,onClick={
+      busy=true
+      scope.launch { try { onRemoveMember(group.group.id,member.id);error="" } catch(e:Exception) { error="این عضو قابل حذف نیست؛ ممکن است در هزینه‌های قبلی ثبت شده باشد یا گروه به حداقل دو عضو برسد." } finally { busy=false } }
+     }) { Text("حذف عضو",color=Color(0xFFFF7777),fontSize=11.sp) }
+    }
+   }
+   Divider(color=Gold.copy(alpha=0.3f))
+   OutlinedTextField(newMember,{newMember=it;error=""},label={Text("نام عضو جدید")},singleLine=true)
+   OutlinedButton(enabled=!busy && newMember.isNotBlank(),onClick={
+    busy=true
+    scope.launch { try { onAddMember(group.group.id,newMember.trim());newMember="";error="" } catch(e:Exception) { error="افزودن عضو انجام نشد؛ نام تکراری نباشد." } finally { busy=false } }
+   },modifier=Modifier.fillMaxWidth()) { Text("افزودن عضو",color=Gold) }
+   Text("عضوی که در هزینه‌های قبلی سهم یا پرداخت دارد حذف نمی‌شود تا سوابق مالی خراب نشود.",color=Muted,fontSize=10.sp)
+   if(error.isNotBlank()) Text(error,color=Color(0xFFFF7777),fontSize=11.sp)
+  }},
+  confirmButton={TextButton(onClick=onDismiss){Text("بستن",color=Gold)}}
+ )
 }
 
 @Composable
