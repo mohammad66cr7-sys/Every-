@@ -167,12 +167,37 @@ class SupabaseRestClient(context: Context) {
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
 
+    suspend fun loadMyProfileName(): String = withContext(Dispatchers.IO) {
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val uid = URLEncoder.encode(session.userId, "UTF-8")
+        val result = request("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject(), session.accessToken)
+        result.optJSONArray("array")?.optJSONObject(0)?.optString("display_name").orEmpty()
+    }
+
+    suspend fun saveMyProfileName(name: String) = withContext(Dispatchers.IO) {
+        require(name.trim().length in 2..50) { "نام نمایشی باید بین ۲ تا ۵۰ حرف باشد." }
+        val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
+        val uid = URLEncoder.encode(session.userId, "UTF-8")
+        val query = "/rest/v1/profiles?id=eq.$uid"
+        val existing = request("$query&select=id", "GET", JSONObject(), session.accessToken)
+        val rows = existing.optJSONArray("array") ?: JSONArray()
+        if (rows.length() > 0) request(query, "PATCH", JSONObject().put("display_name", name.trim()), session.accessToken)
+        else request("/rest/v1/profiles", "POST", JSONObject().put("id", session.userId).put("display_name", name.trim()), session.accessToken)
+    }
+
     suspend fun loadOnlineGroupMembers(groupId: String): List<JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionVault.load() ?: throw IllegalStateException("ابتدا وارد حساب شو.")
         val gid = URLEncoder.encode(groupId, "UTF-8")
         val result = request("/rest/v1/group_members?select=user_id,role,joined_at&group_id=eq.$gid&order=joined_at.asc", "GET", JSONObject(), session.accessToken)
         val array = result.optJSONArray("array") ?: JSONArray()
-        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+        (0 until array.length()).mapNotNull { index ->
+            array.optJSONObject(index)?.also { member ->
+                val uid = URLEncoder.encode(member.optString("user_id"), "UTF-8")
+                val profile = request("/rest/v1/profiles?select=display_name&id=eq.$uid", "GET", JSONObject(), session.accessToken)
+                    .optJSONArray("array")?.optJSONObject(0)
+                member.put("display_name", profile?.optString("display_name").orEmpty())
+            }
+        }
     }
 
     suspend fun createOnlineExpense(
