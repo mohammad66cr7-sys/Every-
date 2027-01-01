@@ -27,7 +27,8 @@ class HamKharjRepository(private val dao: HamKharjDao) {
                             amount = Toman(debt.originalAmount),
                             note = debt.note,
                             kind = PersonalEntryKind.DEBT,
-                            createdAtEpochMillis = debt.createdAt
+                            createdAtEpochMillis = debt.createdAt,
+                            dueDateEpochDay = debt.dueDateEpochDay
                         )
                     )
                 }
