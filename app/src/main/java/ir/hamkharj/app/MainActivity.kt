@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +34,8 @@ import ir.hamkharj.app.data.HamKharjRepository
 import ir.hamkharj.app.data.PersonalDebtEntity
 import ir.hamkharj.app.data.GroupSummary
 import ir.hamkharj.app.data.GroupExpenseEntity
+import ir.hamkharj.app.data.SupabaseRestClient
+import ir.hamkharj.app.data.SupabaseConfigStore
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.Date
@@ -57,6 +60,7 @@ private fun HamKharjApp() {
  var tab by remember { mutableIntStateOf(0) }
  val context = androidx.compose.ui.platform.LocalContext.current
  val repository = remember(context) { HamKharjRepository(HamKharjDatabase.get(context).dao()) }
+ val supabaseClient = remember(context) { SupabaseRestClient(context) }
  val ledger by repository.observePersonalLedger().collectAsState(initial = emptyList())
  val groups by repository.observeGroups().collectAsState(initial = emptyList())
  MaterialTheme(colorScheme = darkColorScheme(background=Ink, surface=Panel, primary=Gold, onPrimary=Ink, onBackground=Color.White, onSurface=Color.White)) {
@@ -65,12 +69,13 @@ private fun HamKharjApp() {
     NavigationBarItem(tab==0,{tab=0},icon={Icon(Icons.Default.AccountBalanceWallet,null)},label={Text("خانه")})
     NavigationBarItem(tab==1,{tab=1},icon={Icon(Icons.Default.Groups,null)},label={Text("گروه‌ها")})
     NavigationBarItem(tab==2,{tab=2},icon={Icon(Icons.Default.Person,null)},label={Text("بدهی‌ها")})
+    NavigationBarItem(tab==3,{tab=3},icon={Icon(Icons.Default.Cloud,null)},label={Text("همگام‌سازی")})
    }
   }) { pad ->
    when(tab) {
     0 -> HomeScreen(ledger, groups, Modifier.padding(pad))
     1 -> GroupScreen(groups, onCreateGroup = { name, members -> repository.createGroup(name, members, System.currentTimeMillis()) }, onAddExpense = { groupId, title, payerId, amount, memberIds, shares, paymentType -> repository.addGroupExpense(groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis(), paymentType) }, onReviewExpense = { expenseId, approved -> repository.reviewGroupExpense(expenseId, approved) }, onDeleteExpense = { expenseId -> repository.deleteGroupExpense(expenseId) }, onUpdateExpense = { expenseId, groupId, title, payerId, amount, memberIds, shares, paymentType -> repository.updateGroupExpense(expenseId, groupId, title, payerId, amount, memberIds, shares, System.currentTimeMillis(), paymentType) }, onRenameGroup = { id, name -> repository.renameGroup(id, name) }, onAddMember = { id, name -> repository.addGroupMember(id, name) }, onRemoveMember = { id, personId -> repository.removeGroupMember(id, personId) }, onDeleteGroup = { id -> repository.deleteGroup(id) }, modifier=Modifier.padding(pad))
-    else -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note, dueDateEpochDay ->
+    2 -> DebtScreen(ledger, onAddDebt = { debtor, creditor, amount, note, dueDateEpochDay ->
      repository.addDebt(PersonalDebtEntity(UUID.randomUUID().toString(), debtor, creditor, amount, System.currentTimeMillis(), note, dueDateEpochDay))
     }, onRepay = { debtor, creditor, amount, note ->
      repository.repay(debtor, creditor, amount, note, System.currentTimeMillis(), UUID.randomUUID().toString())
